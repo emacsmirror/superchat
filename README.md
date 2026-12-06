@@ -43,7 +43,7 @@ Type `/` in the input to see every command.
 
 To enable timers and nightly reviews, run `M-x superchat-timer-start` once, or add `(superchat-timer-start)` to your init file.
 
-Other providers, a local model, and installing by hand: [docs/reference.md](docs/reference.md#providers).
+Other providers, a local model, and installing by hand: [docs/reference.md](docs/reference.md#providers). If you load Superchat from a local checkout rather than a package manager, byte-compile its `.el` files (`*.el` and `bridge/lisp/*.el`, e.g. with `M-x byte-recompile-directory`) so streaming and tool callbacks stay responsive.
 
 ## What it can do
 
@@ -70,7 +70,7 @@ With `/dream` on, the model reviews the project's notes each night and replaces 
 
 ### Learn and improve
 
-When the agent works something out, `/learn` keeps it as a recipe for next time.
+Superchat loads `SKILL.md` Agent Skills from `.superchat/skills/` (project) and `superchat-directory`/`skills/` (user), and when the agent works something out, `/learn` keeps it as a recipe for next time.
 
 The first time you ask "Is 2027 a leap year?", the agent does not know how to check that in Emacs. It looks through Emacs's documentation, finds `calendar-leap-year-p`, runs it on 2027 and answers. Then you type `/learn calendar-`, and Superchat writes down what worked as a new tool: give it a year, and it runs `calendar-leap-year-p` on that year. You read the draft and save it.
 
