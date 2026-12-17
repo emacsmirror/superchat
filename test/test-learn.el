@@ -4,6 +4,12 @@
 (require 'helper)
 (require 'superchat-learn)
 
+(defun superchat-test-learn--ready (name)
+  "Wait until the draft buffer NAME is there and a clean Emacs checked it."
+  (superchat-test-wait (lambda () (and (get-buffer name)
+                                       (consp (buffer-local-value 'superchat-learn--clean (get-buffer name)))))
+                       20))
+
 (ert-deftest superchat-learn-check-takes-a-block-without-its-requires ()
   (let* ((text "(require 'calendar)\n(calendar-last-day-of-month 2 YEAR)")
          (group (list :key (superchat-learn--key text) :text text :ids '(5)))
@@ -72,13 +78,13 @@
   (let* ((ctx (cons "February 2027" nil))
          (tpl (superchat-learn--template "(calendar-last-day-of-month 2 2027)" ctx))
          (holes (plist-get tpl :holes)))
-    (should (equal (superchat-learn--decide (superchat-learn--forms "(calendar-last-day-of-month 2 YEAR)")
+    (should (equal (superchat-learn--decide (superchat-skills--forms "(calendar-last-day-of-month 2 YEAR)")
                                             (plist-get tpl :forms) holes)
                    (list (cons (car holes) 'hole))))
-    (should (equal (superchat-learn--decide (superchat-learn--forms "(calendar-last-day-of-month 2 2027)")
+    (should (equal (superchat-learn--decide (superchat-skills--forms "(calendar-last-day-of-month 2 2027)")
                                             (plist-get tpl :forms) holes)
                    (list (cons (car holes) 'keep))))
-    (should (eq (superchat-learn--decide (superchat-learn--forms "(calendar-last-day-of-month 3 YEAR)")
+    (should (eq (superchat-learn--decide (superchat-skills--forms "(calendar-last-day-of-month 3 YEAR)")
                                          (plist-get tpl :forms) holes)
                 :fail))
     ;; A kept value is used in later drafts in place of the origin.
@@ -98,14 +104,18 @@
       (superchat-test-script
           (list '(:text "---\nname: pkg\ndescription: Use for pkg.\n---\n## Get\nGets one.\n```elisp\n(pkg-get 1)\n```\n"))
         (superchat-learn "pkg-")
-        (superchat-test-wait (lambda () (get-buffer "*superchat: learn pkg-*")))
+        (superchat-test-learn--ready "*superchat: learn pkg-*")
         ;; The request named the form and what it returned.
         (should (string-match-p "Form:\n(pkg-get 1)\nIt returned: 42"
                                 (plist-get (car (last (plist-get (car superchat-test-requests) :messages)))
                                            :text))))
       (with-current-buffer "*superchat: learn pkg-*"
         (should (string-match-p "C-c C-c save" (format "%s" header-line-format)))
+        ;; No clean Emacs has `pkg-get': the recipe is saved, and makes no tool.
+        (should (string-suffix-p "clean Emacs: pkg-get not defined; 1 form(s) make no tool" header-line-format))
+        (let ((superchat-learn--clean 'checking)) (should-error (superchat-learn-save) :type 'user-error))
         (superchat-learn-save))
+      (should-not (file-exists-p (expand-file-name "skills/pkg/interface.eld" superchat-directory)))
       (should (string-match-p "(pkg-get 1)"
                               (with-temp-buffer
                                 (insert-file-contents (expand-file-name "skills/pkg/SKILL.md"
@@ -131,11 +141,9 @@
   (superchat-test-with-tape
     (should-error (superchat-learn "nothing-") :type 'user-error)))
 
-;;; test-learn.el ends here
-
 (ert-deftest superchat-learn-version-of-a-library-and-of-emacs-own ()
-  (should (equal (superchat-learn--version "calendar-") (concat "Emacs " emacs-version)))
-  (should-not (superchat-learn--version "superchat-no-such-library-")))
+  (should (equal (superchat-skills--version "calendar-") (concat "Emacs " emacs-version)))
+  (should-not (superchat-skills--version "superchat-no-such-library-")))
 
 (ert-deftest superchat-learn-adds-only-new-forms-and-remembers-dropped-ones ()
   (superchat-test-with-tape
@@ -156,11 +164,11 @@
         (cite "c1" "(pkg-get 1)" "42")
         (cite "c2" "(pkg-put 2)" "t")
         (cite "c3" "(pkg-del 3)" "nil"))
-      (cl-letf (((symbol-function 'superchat-learn--version) (lambda (_) "2.0")))
+      (cl-letf (((symbol-function 'superchat-skills--version) (lambda (_) "2.0")))
         (superchat-test-script
             (list '(:text "## Put\nPuts.\n```elisp\n(pkg-put 2)\n```\n## Del\nDeletes.\n```elisp\n(pkg-del 3)\n```\n"))
           (superchat-learn "pkg-")
-          (superchat-test-wait (lambda () (get-buffer "*superchat: learn pkg-*")))
+          (superchat-test-learn--ready "*superchat: learn pkg-*")
           ;; Only the forms not in the skill were asked for.
           (let ((asked (plist-get (car (last (plist-get (car superchat-test-requests) :messages))) :text)))
             (should (string-match-p "(pkg-put 2)" asked))
@@ -198,19 +206,20 @@
       (superchat-test-script
           (list '(:text "---\nname: calendar\ndescription: Dates.\n---\n## Last day\nThe last day of a month.\n```elisp\n(calendar-last-day-of-month 2 YEAR)\n```\n"))
         (superchat-learn "calendar-")
-        (superchat-test-wait (lambda () (get-buffer "*superchat: learn calendar-*")))
+        (superchat-test-learn--ready "*superchat: learn calendar-*")
         (should (string-match-p "Holes: YEAR, here 2027, from the request"
                                 (plist-get (car (last (plist-get (car superchat-test-requests) :messages))) :text))))
       (with-current-buffer "*superchat: learn calendar-*"
         (should (string-match-p "```\nYEAR: from the request\\." (buffer-string)))
         (should (string-match-p "1 hole" (format "%s" header-line-format)))
+        (should (string-suffix-p "clean Emacs: ok" header-line-format))
         (superchat-learn-save))
       (should (string-match-p "(calendar-last-day-of-month 2 YEAR)"
                               (with-temp-buffer (insert-file-contents (expand-file-name "SKILL.md" dir)) (buffer-string))))
-      (should (= (length (cdar (superchat-learn--read-data (expand-file-name "evidence.eld" dir)))) 1))
-      (should (equal (superchat-learn--read-data (expand-file-name "roles.eld" dir))
+      (should (= (length (cdar (superchat-skills--read-data (expand-file-name "evidence.eld" dir)))) 1))
+      (should (equal (superchat-skills--read-data (expand-file-name "roles.eld" dir))
                      '(((calendar-last-day-of-month . 1) . hole))))
-      (let ((e (car (superchat-learn--read-data (expand-file-name "interface.eld" dir)))))
+      (let ((e (car (superchat-skills--read-data (expand-file-name "interface.eld" dir)))))
         (should (equal (plist-get e :name) "last_day_of_month"))
         (should (eq (plist-get e :class) 'write))
         (should (equal (plist-get e :args) '((:name "year" :type number))))
@@ -246,7 +255,7 @@
   (require 'calendar)
   (let* ((ctx (lambda (req) (cons req nil)))
          (run (lambda (code req)
-                (append (list :code (superchat-learn--forms code))
+                (append (list :code (superchat-skills--forms code))
                         (superchat-learn--template code (funcall ctx req)))))
          (a (funcall run "(calendar-last-day-of-month 2 2028)" "February 2028"))
          (b (funcall run "(calendar-last-day-of-month 4 2025)" "April 2025"))
@@ -256,15 +265,15 @@
     (should (equal (mapcar (lambda (h) (list (plist-get h :name) (plist-get h :class))) (plist-get general :holes))
                    '(("MONTH" varies) ("YEAR" input)))))
   ;; A hole nested in a part equal in every run still gets each run's value.
-  (let* ((run (lambda (code req) (append (list :code (superchat-learn--forms code))
+  (let* ((run (lambda (code req) (append (list :code (superchat-skills--forms code))
                                          (superchat-learn--template code (cons req nil)))))
          (general (superchat-learn--generalize
                    (list (funcall run "(list (car (directory-files \"/tmp/reports\")) \"org\")" "/tmp/reports")
                          (funcall run "(list (car (directory-files \"/tmp/logs\")) \"md\")" "/tmp/logs")))))
     (should (equal (plist-get general :forms) '((list (car (directory-files DIRECTORY)) OBJECTS)))))
   ;; Different functions are different shapes.
-  (should-not (equal (superchat-learn--shape (superchat-learn--forms "(number-to-string 42)"))
-                     (superchat-learn--shape (superchat-learn--forms "(string-to-number \"42\")")))))
+  (should-not (equal (superchat-learn--shape (superchat-skills--forms "(number-to-string 42)"))
+                     (superchat-learn--shape (superchat-skills--forms "(string-to-number \"42\")")))))
 
 (ert-deftest superchat-learn-an-entry-that-only-adds-a-require-is-not-added ()
   (superchat-test-with-tape
@@ -273,33 +282,29 @@
                     "cal-" (list (list :name "leap" :code "(calendar-leap-year-p year)")))))
       (should (= 0 (superchat-learn--add-interface
                     "cal-" (list (list :name "leap_2" :code "(progn (require 'calendar) (calendar-leap-year-p year))")))))
-      (should (= 1 (length (superchat-learn--read-data (superchat-learn--beside "cal-" "interface.eld"))))))))
+      (should (= 1 (length (superchat-skills--read-data (superchat-skills--beside "cal-" "interface.eld"))))))))
 
-(ert-deftest superchat-learn-review-finds-repeats-and-dreaming-says-so-once-a-day ()
+
+(ert-deftest superchat-learn-an-unchecked-draft-makes-no-tool-and-a-dropped-one-stops-the-check ()
   (superchat-test-with-tape
-    (let* ((superchat-directory (file-name-as-directory superchat-test--made))
-           (dir (expand-file-name "skills/cal/" superchat-directory)))
-      (make-directory dir t)
-      (with-temp-file (expand-file-name "SKILL.md" dir) (insert "---\nname: cal\n---\n"))
-      (should-not (superchat-learn-dream "/p/"))
-      (superchat-learn--write-data
-       (expand-file-name "interface.eld" dir)
-       '((:name "leap" :code "(calendar-leap-year-p year)")
-         (:name "leap_2" :code "(progn (require 'calendar) (calendar-leap-year-p year))")
-         (:name "day" :code "(calendar-day-name date)")))
-      (should (equal (mapcar #'cdr (superchat-learn--findings dir)) '((drop "leap_2"))))
-      (should (equal (superchat-learn-dream "/p/") "1 skill(s) to review: /skills review"))
-      (should-not (superchat-learn-dream "/q/"))
-      (superchat-test-script (list '(:text "none"))
-        (superchat-learn-review)
-        (with-current-buffer "*superchat: skills review*"
-          (superchat-test-wait (lambda () (not (string-search "asking..." (buffer-string)))))
-          (should (string-search "  none" (buffer-string)))
-          (goto-char (point-min))
-          (search-forward "leap_2 does what leap does")
-          (superchat-learn-review-act)
-          (should (string-search "nothing found by code" (buffer-string)))))
-      (should (equal (mapcar (lambda (e) (plist-get e :name))
-                             (superchat-learn--read-data (expand-file-name "interface.eld" dir)))
-                     '("leap" "day"))))))
+    (let ((superchat-directory (file-name-as-directory superchat-test--made))
+          (groups (list (list :key "k" :text "(pkg-get 1)" :forms '((pkg-get 1)) :ids '(1))))
+          (text "---\nname: pkg\n---\n## Get\n```elisp\n(pkg-get 1)\n```\n") tell stopped)
+      (cl-letf (((symbol-function 'superchat-skills--probe)
+                 (lambda (_prefix _forms done) (setq tell done) (lambda () (setq stopped t)))))
+        (save-window-excursion
+          (superchat-learn--show "pkg-" (list text 0 groups) nil nil nil 0)
+          (with-current-buffer "*superchat: learn pkg-*"
+            (should (string-suffix-p "clean Emacs: checking" header-line-format))
+            (funcall tell nil "stopped after 20% of it")
+            (should (string-suffix-p "not checked, no tool made: stopped after 20%% of it" header-line-format))
+            (superchat-learn-save))
+          (should (file-exists-p (expand-file-name "skills/pkg/SKILL.md" superchat-directory)))
+          (should-not (file-exists-p (expand-file-name "skills/pkg/interface.eld" superchat-directory)))
+          (setq stopped nil)
+          (superchat-learn--show "pkg-" (list text 0 groups) nil nil nil 0)
+          (with-current-buffer "*superchat: learn pkg-*" (superchat-learn-drop))
+          (should stopped))))))
 
+(provide 'test-learn)
+;;; test-learn.el ends here

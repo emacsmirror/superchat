@@ -22,6 +22,7 @@ Type `/` at the start of the input for the commands, completed with their argume
 | `/timers` | the timers that may still fire (`c` cancels, `RET` opens) |
 | `/dream [off]` | the nightly review of this project's notes |
 | `/learn prefix`, `/skills review` | draft a skill from code that ran ([how it grows](learn.md)); review the skills |
+| `/undo [id]` | put back the functions and global variables an `eval_elisp` call changed |
 | `/level [read-only\|ask\|auto]` | show or set the permission level |
 | `/model [name]` | show or set the model of this conversation |
 | `/help` | list the commands |
@@ -32,7 +33,7 @@ A conversation started from a file or Dired buffer works in that directory; one 
 
 - `M-x superchat-rewrite`: change the region; `C-c C-c` accepts the replacement, `C-c C-k` discards it.
 - `M-x superchat-ask`: ask about the region in the chat beside it.
-- `M-x superchat-messages`, `M-x superchat-timers`: what was sent and what waits for you; the timers.
+- `M-x superchat-messages`, `M-x superchat-timers`: what was sent, what waits for you and the open reports of defects of Superchat (`c` closes one); the timers.
 
 ## Tools
 

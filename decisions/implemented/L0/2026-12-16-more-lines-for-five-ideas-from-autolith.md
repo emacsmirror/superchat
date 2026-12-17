@@ -1,4 +1,4 @@
-# Decision: Eight thousand lines, for five ideas taken from Autolith
+# Decision: More lines, for five ideas taken from Autolith
 
 Status: implemented
 
@@ -17,11 +17,11 @@ five ideas that Superchat lacks, and allowed the caps to rise for them:
    (L5);
 5. a learned skill falls due for review by its age (L5).
 
-Their estimates come to about 440 lines.
+Their estimates came to about 440 lines.
 
 ## Decision
 
-The total is 8,000 lines. The cap of a module rises in the commit that
+The total is 8,200 lines. The cap of a module rises in the commit that
 needs it, with the note of that idea. The person decided where each choice
 of the five designs was open; those decisions are in their notes.
 
@@ -33,8 +33,13 @@ of the five designs was open; those decisions are in their notes.
   conclusions with their evidence, and an engine with one user breaks rules
   6 and 7 of the rules against overflow.
 - **Choosing fewer ideas.** Offered one by one; the person chose all five.
+- **8,000 lines**, the first figure, from the estimates. Not enough: the five
+  took about 660 lines, not 440. The undo of `eval_elisp` took 155 for 110,
+  the check in a clean Emacs and the age of a skill 270 for 170 (a module
+  of its own has its own head, and its review runs one check after another),
+  the reports and the undo in L5 40. The 200 lines more were taken while
+  building, under the person's leave to raise the caps, and told to them.
 
 ## Consequences
 
-- About 30 lines are left free once the five are built, if the estimates
-  hold. The total is a limit, not a target: what is not used stays unused.
+- About 15 lines are left free. The next idea needs its own room.

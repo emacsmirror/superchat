@@ -65,9 +65,10 @@ Each module belongs to one layer. `scripts/check.sh` reads this table.
 | L5 | `superchat-inline.el` | 600 | rewrite a region in place; ask about a region |
 | L5 | `superchat-complete.el` | 220 | completion at point, shown as ghost text |
 | L5 | `superchat-plugin.el` | 150 | define, enable, disable a plugin |
-| L5 | `superchat-messages.el` | 100 | the buffer of what runs sent |
+| L5 | `superchat-messages.el` | 110 | the buffer of what runs sent, asked and reported |
 | L5 | `superchat-views.el` | 200 | the timers buffer and the entry lists, each with keys |
-| L5 | `superchat-learn.el` | 880 | a skill drafted from cited code that ran |
+| L5 | `superchat-learn.el` | 720 | a skill drafted from cited code that ran |
+| L5 | `superchat-skills.el` | 480 | the skills /learn saved: their files, a check in a clean Emacs, their age, the review |
 
 Dependencies go one way only:
 
@@ -75,9 +76,10 @@ Dependencies go one way only:
 inline → chat
 complete → llm
 messages → chat
-chat → agent, learn, plugin, recall, timer, turn, views
+chat → agent, learn, plugin, recall, skills, timer, turn, views
 views → timer, view
-learn → agent, tape, view, timer
+learn → agent, skills, tape, view
+skills → agent, tape, timer
 plugin → tools
 timer → inbox
 workflow → agent, infer
@@ -100,7 +102,7 @@ points to require. A file requires nothing else, and
 
 ## Hard limits
 
-- Product code: **8,000 lines in total**, counted by `wc -l` over the `.el`
+- Product code: **8,200 lines in total**, counted by `wc -l` over the `.el`
   files at the repository root. Tests are not counted. Each file has its own
   cap in the layer table. `scripts/check.sh` fails when a cap is exceeded.
 - Emacs 30.1 or later. Dependencies: `curl`, the `bridge/` directory of this repository, and what Emacs ships with
@@ -123,7 +125,7 @@ points to require. A file requires nothing else, and
 | `spec/L2-capabilities.md` | 5360 words |
 | `spec/L3-agent.md` | 3860 words |
 | `spec/L4-background.md` | 1500 words |
-| `spec/L5-interface.md` | 5120 words |
+| `spec/L5-interface.md` | 5750 words |
 
 ## Rules against overflow
 

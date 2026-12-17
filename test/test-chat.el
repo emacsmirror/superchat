@@ -299,6 +299,31 @@ tool `echo', and no chat buffers left behind."
           (should (string-match-p (format "^/%s " name) text)))
         (should (string-match-p "Ping it\\." text))))))
 
+(ert-deftest superchat-chat-undo-command ()
+  (superchat-test-chat--with
+    (let ((buffer (superchat-chat-open "t1")) offered)
+      (superchat-tape-append "t1" 'user "go" :scope "home")
+      (superchat-permission-set "t1" 'auto)
+      (with-current-buffer buffer (should-error (superchat-chat-send "/undo") :type 'user-error))
+      (unwind-protect
+          (cl-flet ((define (n) (let (id)
+                                  (superchat-tool-call "t1" (list :id "c" :name "eval_elisp"
+                                                                  :args (list :code (format "(defalias 'superchat-test-chat-undone (lambda () %d))" n)))
+                                                       (lambda (e) (setq id (plist-get e :id))))
+                                  id)))
+            (let ((one (define 1)) (two (define 2)))
+              ;; With no id, one is chosen, newest first.
+              (cl-letf (((symbol-function 'completing-read)
+                         (lambda (_ choices &rest _) (setq offered (mapcar #'car choices)) (car offered))))
+                (with-current-buffer buffer (superchat-chat-send "/undo")))
+              (should (equal offered (list (format "#%d  superchat-test-chat-undone (function)" two)
+                                           (format "#%d  superchat-test-chat-undone (function, changed since)" one))))
+              (should (= (funcall 'superchat-test-chat-undone) 1))
+              (should (string-search (format "Put back what #%d changed" two) (superchat-test-chat--text buffer)))
+              (with-current-buffer buffer (superchat-chat-send (format "/undo #%d" one)))
+              (should-not (fboundp 'superchat-test-chat-undone))))
+        (fmakunbound 'superchat-test-chat-undone)))))
+
 (ert-deftest superchat-chat-new-command ()
   (superchat-test-chat--with
     (let ((buffer (superchat-chat-open "t1")) (before (buffer-list)))

@@ -57,5 +57,26 @@
             (kill-buffer b)))
         (delete-directory default-directory t)))))
 
+(ert-deftest superchat-messages-lists-open-reports-and-closes-them ()
+  (superchat-test-with-tape
+    (save-window-excursion
+      (unwind-protect
+          (progn
+            (superchat-tape-append "a" 'user "go" :scope "/p/")
+            (superchat-tape-append "a" 'event "Superchat defect: grep is mute\nExpected: x" :data '(:type "report") :refs '(1))
+            (superchat-tape-append "b" 'user "go" :scope "/q/")
+            (superchat-tape-append "b" 'event "Done" :data '(:type "sent"))
+            (superchat-messages)
+            (with-current-buffer "*superchat: messages*"
+              (should (string-match-p "  a  Superchat defect: grep is mute  ! c closes\n.*  b  Done\n\\'" (buffer-string)))
+              (should-error (superchat-messages-close) :type 'user-error)
+              (goto-char (point-min))
+              (cl-letf (((symbol-function 'read-string) (lambda (&rest _) "fixed in abc")))
+                (superchat-messages-close))
+              (should-not (string-search "grep is mute" (buffer-string)))
+              (should (string-search "Done" (buffer-string))))
+            (should-not (superchat-recall-reports)))
+        (when (get-buffer "*superchat: messages*") (kill-buffer "*superchat: messages*"))))))
+
 (provide 'test-messages)
 ;;; test-messages.el ends here

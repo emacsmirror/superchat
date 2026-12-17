@@ -19,6 +19,16 @@
     (should (= 7 (get-text-property 0 'superchat-turn-id sealed)))
     (should (get-text-property (1- (length sealed)) 'rear-nonsticky sealed))))
 
+(ert-deftest superchat-turn-an-open-report-stands-out ()
+  (pcase-let ((`(,_ . ,tail)
+               (superchat-turn-text
+                (list (superchat-test-turn--entry 1 'user "hi" nil)
+                      (superchat-test-turn--entry 2 'event "Superchat defect: x\nCause: y" '(:type "report"))
+                      (superchat-test-turn--entry 3 'event "Closed #2: z" '(:type "report" :close t)))
+                nil t)))
+    (dolist (c '(("Superchat defect" . warning) ("Cause" . warning) ("Closed" . shadow)))
+      (should (eq (get-text-property (string-search (car c) tail) 'font-lock-face tail) (cdr c))))))
+
 (ert-deftest superchat-turn-text-of-a-user-entry-alone ()
   (pcase-let ((`(,head . ,tail)
                (superchat-turn-text (list (superchat-test-turn--entry 1 'user "hi" nil)) nil nil)))

@@ -78,7 +78,7 @@ loop.
   or before the run's `user` entry `:at`, enabling before-vs-after
   comparison on the latest revision.
 - **Mechanical findings and independent revert in `/skills review` and
-  dreaming.** Extend `superchat-learn--findings` with two code-only checks:
+  dreaming.** Extend `superchat-skills--findings` with two code-only checks:
   - an interface entry `NAME__TOOL` with failing calls or `rework` events
     since the latest revision (showing counts);
   - a skill whose runs after the latest revision show a higher rate of
@@ -88,7 +88,7 @@ loop.
   `SKILL.md`), add keys to revert `SKILL.md` alone (`R`) or `interface.eld`
   alone (`I`) to the previous entry in `history.eld`, asking confirmation,
   so guidance and tools can always be rolled back independently.
-  `superchat-learn-dream` continues to send at most one daily notice when
+  `superchat-skills-dream` continues to send at most one daily notice when
   code finds anything.
 - **One fixed, contrast-driven review prompt.** Replace the overlap-only
   model pass in `/skills review` with one fixed ephemeral, tool-free prompt
@@ -182,7 +182,7 @@ captured in four separate L1–L3 proposals of the same date.
   `interface.eld` untouched, and reverting `interface.eld` with `I`
   restores the prior tools while leaving `SKILL.md` untouched.
 - A scripted Tape with a `NAME__TOOL` call that fails or has a `rework`
-  event causes `/skills review` (and `superchat-learn-dream`) to report a
+  event causes `/skills review` (and `superchat-skills-dream`) to report a
   mechanical finding naming that tool and its count.
 - A scripted Tape with runs before and after a `history.eld` revision where
   post-revision runs carry `redirect` or `rework` events reports a

@@ -16,6 +16,7 @@
 (require 'superchat-tape)
 (require 'superchat-view)
 (require 'superchat-permission)
+(require 'superchat-tools)
 (require 'superchat-agent)
 (require 'superchat-recall)
 (require 'superchat-timer)
@@ -23,6 +24,7 @@
 (require 'superchat-turn)
 (require 'superchat-views)
 (require 'superchat-learn)
+(require 'superchat-skills)
 
 (defvar-local superchat-chat--tape nil "Name of this buffer's timeline.")
 (defvar-local superchat-chat--model nil "Model for this buffer, or nil for the default.")
@@ -854,6 +856,23 @@ this scope's `timelines' view with `completing-read'."
     (superchat-permission-set superchat-chat--tape (intern name) (superchat-chat--scope))
     (superchat-chat--add nil)))
 
+(defun superchat-chat--undo (id)
+  "Put back what an `eval_elisp' call of this conversation changed in this
+Emacs: the one whose result is ID, or one chosen with `completing-read'."
+  (let* ((calls (mapcar (lambda (call)
+                          (cons (format "#%d  %s" (plist-get call :id)
+                                        (mapconcat (lambda (c) (format "%s (%s%s)" (plist-get c :symbol) (plist-get c :cell)
+                                                                       (if (plist-get c :since) ", changed since" "")))
+                                                   (plist-get call :changes) ", "))
+                                (plist-get call :id)))
+                        (superchat-tool-changes superchat-chat--tape)))
+         (id (string-remove-prefix "#" (string-trim id))))
+    (unless calls (user-error "Nothing to put back: no call of this conversation changed this Emacs since it started"))
+    (superchat-tool-undo superchat-chat--tape
+                         (if (string-empty-p id) (cdr (assoc (completing-read "Put back: " calls nil t) calls))
+                           (string-to-number id)))
+    (superchat-chat--add nil)))
+
 (defun superchat-chat--model-command (name)
   "Show the model of this buffer, or set it to NAME."
   (if (string-empty-p name)
@@ -935,9 +954,11 @@ this scope's `timelines' view with `completing-read'."
                             (unless words
                               (mapcar (lambda (id) (cons id (superchat-chat--model-note id)))
                                       (superchat-llm-model-ids)))))
+(superchat-command-define "undo" #'superchat-chat--undo
+                          "[id] Put back what an eval_elisp call changed in this Emacs.")
 (superchat-command-define "learn" #'superchat-learn
                           "prefix. Draft the skill of a package from cited code that ran.")
-(superchat-command-define "skills" (lambda (&rest _) (superchat-learn-review))
+(superchat-command-define "skills" (lambda (&rest _) (superchat-skills-review))
                           "review. Show what to look at in the skills /learn made."
                           (lambda (words) (unless words '(("review" . "")))))
 (superchat-command-define "help" #'superchat-chat--help "List the commands.")

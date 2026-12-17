@@ -2,8 +2,8 @@
 
 Part of the [specification](../SPEC.md). Modules: `superchat-chat.el`,
 `superchat-turn.el`, `superchat-inline.el`, `superchat-complete.el`, `superchat-plugin.el`,
-`superchat-messages.el`, `superchat-views.el`. This
-layer is what the person uses; every effect it has goes through
+`superchat-messages.el`, `superchat-views.el`, `superchat-learn.el`,
+`superchat-skills.el`. This layer is what the person uses; every effect it has goes through
 `superchat-run` and the public functions of the layers below.
 
 ## superchat-chat.el
@@ -201,7 +201,9 @@ Built-in commands, and no others:
 | `/note text` | append TEXT as a `note` entry to this timeline, as `superchat-note` does |
 | `/level [read-only\|ask\|auto]` | show or set the permission level |
 | `/model [name]` | show or set the model for this buffer; a name that is not one of `(superchat-llm-model-ids)`, the model ids of the provider, is a `user-error` that lists them |
+| `/undo [id]` | `superchat-tool-undo` of the `eval_elisp` result ID of this timeline, or of one chosen with `completing-read` from `superchat-tool-changes`, each with the names it changed; a `user-error` when there is none |
 | `/learn prefix` | `superchat-learn` of PREFIX |
+| `/skills review` | `superchat-skills-review` |
 | `/help` | list commands |
 
 `/new`, `/resume` and `/fork` show the conversation they open in the window
@@ -252,9 +254,9 @@ The text of a turn, from its entries, and the answers' Markdown as Org.
     Org (the Tape keeps the Markdown). Answer is never folded but by the
     person;
   - the turn's other entries (permission events but those tied to no
-    call, cancelled, error, level, retry and interrupted events, notes,
-    anchors), each as its
-    own lines, in order.
+    call, cancelled, error, level, retry, interrupted and the other events,
+    notes, anchors), each as its own lines, in order, dimmed; an open
+    `report` in `warning`.
   The strip of a turn is one cell for each of its calls and intermediate
   texts, in order: `•` in `shadow` for an intermediate text, `▮` for a
   call, in `shadow` once it has a `tool` entry, in `error` when that entry
@@ -373,14 +375,16 @@ Plugins live in another repository. This one ships none.
 
 - `superchat-messages`, an autoloaded command: the buffer `*superchat: messages*`, in
   `superchat-messages-mode` (from `special-mode`), one line for each
-  `event` of type `sent` on the Tape and each `question` that waits
-  (`superchat-question`), oldest first: `YYYY-MM-DD HH:MM  TIMELINE
+  `event` of type `sent` on the Tape, each `question` that waits
+  (`superchat-question`) and each of `superchat-recall-reports`, oldest first: `YYYY-MM-DD HH:MM  TIMELINE
   FIRST-LINE`, a question's ending `  ? waits for y, n or a`, the keys in
-  bold; `Nothing was sent.` when there is none. Point goes to the newest.
+  bold, a report's `  ! c closes`; `Nothing was sent.` when there is none. Point goes to the newest.
   `g` draws it again; `RET` (`superchat-messages-open`) opens the chat
   buffer of the line's timeline. On a question's line, `y`, `n` or `a`
   (`superchat-messages-answer`) sends that key from its chat buffer, draws
-  the buffer again and shows the chat buffer.
+  the buffer again and shows the chat buffer. On a report's line `c`
+  (`superchat-messages-close`) reads what fixed it, or why it is no defect,
+  closes it with `superchat-recall-report-close` and draws the buffer again.
 
 ## superchat-learn.el
 
@@ -446,14 +450,53 @@ with a `suspected` or `varies` hole is not made, nor one whose code, without
 `progn` and top-level `require` forms, is that of an entry there. The
 person changes a class in that file.
 
-`/skills review` (`superchat-learn-review`) shows, for each skill /learn
-made, what code finds: interface entries that repeat one another (`d`
-drops the later) and a package version that changed since the skill's
-`version:` (`RET` opens its SKILL.md); then a model with no tools lists
-recipes that overlap, which the person merges by hand or leaves. Nothing
-changes without a key. `superchat-learn-dream`, on
+When the draft shows, a clean Emacs looks for the functions its forms call
+(`superchat-skills.el`), and the header line ends with `clean Emacs:
+checking`, then `ok`, `F not defined; N form(s) make no tool` or `not
+checked, no tool made: WHY`. While it looks, `C-c C-c` is a `user-error`.
+A form that calls a function not defined there, and every form when it
+could not be checked, makes no entry of `interface.eld`; the rest is saved
+as above, and the message counts them. Closing the draft stops the check.
+
+## superchat-skills.el
+
+The skills /learn saved, `superchat-directory`/`skills/NAME/`: their files,
+the check in a clean Emacs, their age, the review.
+
+**The check.** A child `emacs -Q --batch` of the same binary, through
+`superchat-lint-check`, so stopped after `superchat-lint-seconds`, gets this
+Emacs's `load-path`, loads the skill's library, what the forms `require`
+and the file each checked function is from here, and names those not
+defined. Checked are the functions and macros named with the skill's prefix
+that stand at the head of a list, but those the forms define; others would
+read as missing with no init file. The child gets names only, never a form
+of the skill. Anything but a clean answer is `not checked`, never a pass.
+With nothing to look for no child starts.
+
+**Age.** A skill is due after `superchat-skills-due-runs` (a `defvar`, 100)
+times its age in runs: the `user` entries of every scope, neither
+`:ephemeral` nor `:steer`. The count starts when its `SKILL.md` or
+`interface.eld` last changed, which makes its age one, or when the person
+last kept it. `review.eld` beside the skill, only appended to, holds
+`(:at TIME :age N :runs IDS)` for a keep and `(:at TIME :retired t :runs
+IDS)`, IDS the `user` entries of the counted runs that used the skill:
+loaded or called a tool of it, or read its `SKILL.md`.
+
+`/skills review` (`superchat-skills-review`) shows, for each skill, what code
+finds: interface entries that repeat one another (`d` drops the later); a
+package version that changed since the skill's `version:`; `due: N runs
+since DATE, age A, used in K (#ID …)`; and, once the check of each, one
+after another, is done, the entries that call a function not defined (`d`
+drops one) and such functions of its `SKILL.md`, or why it was not checked.
+`RET` opens `SKILL.md`. On a due line `k` (`superchat-skills-keep`) keeps the
+skill, its age one more only when a counted run used it, and `x`
+(`superchat-skills-retire`) asks, then moves it to `skills/.retired/NAME/`,
+out of the catalog, the tools and the review; a `user-error` when that
+exists. Then a model with no tools lists recipes that overlap, which the
+person merges by hand or leaves; it is told nothing of age. Nothing changes
+without a key. `superchat-skills-dream`, on
 `superchat-timer-dream-functions`, returns `N skill(s) to review: /skills
-review` when code finds something, at most once a day.
+review` when code finds something, at most once a day; it starts no child.
 
 ## superchat-views.el
 

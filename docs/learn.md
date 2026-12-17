@@ -2,12 +2,18 @@
 
 Three `/learn` rounds over a test tape. The questions and the model's draft are
 scripted. Every result is what the form returned in Emacs. Every file below was
-written by `superchat-learn.el`.
+written by `superchat-learn.el`, before drafts were checked in a clean Emacs.
 
 Files live in `skills/calendar/`:
 - `roles.eld`: per function and argument position, `hole` (filled each call) or `keep` (literal kept).
 - `evidence.eld`: template → ids of the tool results it ran as.
 - `rejected.eld`: forms the person deleted from a draft; never drafted again.
+- `review.eld`: when you kept or retired the skill in `/skills review`, and the runs that had used it.
+
+Before you save, a clean Emacs looks for the functions the draft calls. A form
+whose function it does not find is saved as text but makes no tool.
+After 100 runs `/skills review` asks about a skill: `k` keeps it (it is asked
+about less often when runs used it), `x` moves it to `skills/.retired/`.
 
 ## Round 1: new skill
 

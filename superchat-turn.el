@@ -234,7 +234,10 @@ and carrying its id."
                                 'superchat-turn-loose most-positive-fixnum)
                     (format "note %s" (plist-get entry :id)) (plist-get entry :id) t))
             (_ (superchat-turn-dim (concat text "\n")
-                                   (if (equal (plist-get data :type) "error") 'error 'shadow))))))
+                                   (cond ((equal (plist-get data :type) "error") 'error)
+                                         ((and (equal (plist-get data :type) "report") (not (plist-get data :close)))
+                                          'warning)
+                                         (t 'shadow)))))))
     (if (member (plist-get data :type) '("question" "answer"))
         ;; The call waited here, so the question shows here, and it folds.
         (superchat-turn--heading (superchat-turn-dim string 'warning) ""

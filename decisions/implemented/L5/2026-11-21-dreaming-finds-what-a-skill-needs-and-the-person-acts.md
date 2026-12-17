@@ -16,7 +16,7 @@ or dropping a tool or recipe is the person's call.
 - **Dreaming only finds and says.** L4 gains `superchat-timer-dream-functions`,
   called with the scope when a dreaming timer puts its item; each text a
   function returns is sent from the dreaming timeline (`superchat-inbox-sent`,
-  also what `send` uses). `/learn` adds `superchat-learn-dream`: when code
+  also what `send` uses). `/learn` adds `superchat-skills-dream`: when code
   finds repeated entries or a changed version in any skill it made, it
   returns `N skill(s) to review: /skills review`, at most once a day.
 - **`/skills review`** lists those findings; `d` drops a repeated entry and
