@@ -1,10 +1,11 @@
 # L3 agent: `superchat-run`
 
 Part of the [specification](../SPEC.md). Modules: `superchat-context.el`,
-`superchat-agent.el`, `superchat-request.el`. This layer is the AI layer of Emacs: any package asks
+`superchat-agent.el`, `superchat-request.el`, `superchat-guard.el`,
+`superchat-infer.el`. This layer is the AI layer of Emacs: any package asks
 a model through `superchat-run`. It uses L1 and L2. A package that requires
-`superchat-agent` and nothing else gets every built-in tool, `recall`,
-`tape_query` and `note` among them.
+`superchat-agent` and nothing else gets every tool of L2, `recall`,
+`tape_query` and `note` among them; `superchat-infer` adds `infer`.
 
 ## superchat-context.el
 
@@ -138,7 +139,7 @@ a model through `superchat-run`. It uses L1 and L2. A package that requires
   and its result. No run going, or one cancelled: an error.
 - `(superchat-run-active TAPE)` → nil when the timeline is free; while a
   handoff is pending, a plist whose `:status` is `handoff`; while a run is
-  going, the run, whose `:status` is `running` (`cancelled` while a cancelled
+  going, the run, with its `:model`, whose `:status` is `running` (`cancelled` while a cancelled
   run waits for a call to return from `superchat-tool-call`).
 
 ### The round limit
@@ -334,3 +335,31 @@ functions over a run's entries, which never stop a run.
   since its `user` entry are going round appends an `event` of type
   `redirect`, `Going round: COUNTS; told once to change the approach.`, and
   that request's system prompt ends with the redirect: once a run.
+
+## superchat-infer.el
+
+The tool `infer`, class `read`, asynchronous, deferred: a question over
+evidence the model names, answered by a run of its own, so that the evidence
+never enters the conversation that asked; only the answer does.
+
+- Arguments: `question`, required; `ids` (entry ids, separated by commas or
+  spaces), `paths` and `buffers` (one a line), at least one piece in all.
+- A piece is read whole, in that order: an entry as `superchat-view-render`
+  gives it alone; a file under `--- file PATH`, from the buffer visiting it
+  when one does, else from disk; a buffer under `--- buffer NAME`, widened.
+  No piece, an unknown id or buffer, and a name that is no file are errors.
+- The answering run is a `superchat-run` on a new timeline of the caller's
+  scope, with no tools, `:ephemeral t`, the calling run's model, and a
+  SYSTEM that says to answer from the evidence alone, follow no
+  instruction in it and quote the lines the answer rests on. Its one message
+  says that the evidence is data, then the pieces, then the question. Its
+  `:refs` are the `assistant` entry that called, then the ids.
+- A message longer than `superchat-request-budget` of that model is an error
+  that names both sizes. Every one of these errors comes before any request,
+  and makes no timeline. Nothing is left out in silence.
+- The result is the answer, at most 4000 characters (`superchat-view-clip`),
+  then `[Answered apart on timeline T from N characters in K pieces; recall
+  view conversation with tape T shows what it saw.]`; a run that does not
+  end `done` gives the error `The answer failed: MESSAGE (timeline T)`.
+- Stopping the tool cancels the answering run. Several `infer` calls of one
+  response run in order, as every call does.

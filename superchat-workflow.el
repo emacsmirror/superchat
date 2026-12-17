@@ -16,6 +16,7 @@
 (require 'superchat-permission)
 (require 'superchat-tools)
 (require 'superchat-agent)
+(require 'superchat-infer)
 
 (defvar superchat-workflow-fixes 3
   "How many times a model fixes a step tagged `fix' before the step fails.")

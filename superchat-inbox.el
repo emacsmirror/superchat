@@ -14,6 +14,7 @@
 (require 'superchat-tape)
 (require 'superchat-tools)
 (require 'superchat-agent)
+(require 'superchat-infer)
 
 (defvar superchat-inbox--timer nil "The timer of the worker's next look, or nil.")
 

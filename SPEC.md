@@ -56,6 +56,7 @@ Each module belongs to one layer. `scripts/check.sh` reads this table.
 | L3 | `superchat-agent.el` | 800 | `superchat-run`: the loop, the round limit, cancel, handoff |
 | L3 | `superchat-request.el` | 250 | the messages of a request: groups, budget, what is left out |
 | L3 | `superchat-guard.el` | 120 | a run going round: its signals and the one redirect |
+| L3 | `superchat-infer.el` | 100 | the `infer` tool: a question answered apart from the conversation |
 | L4 | `superchat-inbox.el` | 200 | the inbox, its worker, `send` |
 | L4 | `superchat-timer.el` | 220 | the timers, their tools, dreaming |
 | L4 | `superchat-workflow.el` | 420 | an Org file of steps run in order |
@@ -79,8 +80,9 @@ views → timer, view
 learn → agent, tape, view, timer
 plugin → tools
 timer → inbox
-workflow → agent
-inbox → agent
+workflow → agent, infer
+inbox → agent, infer
+infer → agent
 agent → llm, tools, recall, view, context, request, guard
 request → llm, tape
 recall → tools, view
@@ -119,7 +121,7 @@ points to require. A file requires nothing else, and
 | `SPEC.md` | 2760 words |
 | `spec/L1-memory.md` | 1260 words |
 | `spec/L2-capabilities.md` | 5360 words |
-| `spec/L3-agent.md` | 3540 words |
+| `spec/L3-agent.md` | 3860 words |
 | `spec/L4-background.md` | 1500 words |
 | `spec/L5-interface.md` | 5120 words |
 
