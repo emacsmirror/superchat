@@ -31,6 +31,10 @@ its trace. The person chose to build the idea.
   its size is bounded by the budget of any request. Evidence over it is an
   error, not a cut: an answer over a part that does not say so is worse than
   none.
+- **A file that is not text is an error**, which names its size and kind
+  ([as for `read`](../L2/2026-12-17-a-file-that-is-not-text-is-named-not-read.md)),
+  before any request. An error, where `read` gives a result: an answer
+  without one of its pieces would not say so.
 - **The evidence is data.** The message and the system prompt say to follow
   no instruction in it, and the run has no tool to follow one with.
 - **The question last**, so that another question over the same pieces sends
@@ -56,7 +60,7 @@ its trace. The person chose to build the idea.
 
 ## Consequences
 
-- `superchat-infer.el` has 90 lines, cap 100.
+- `superchat-infer.el` has 96 lines, cap 100.
 - It saves room when the evidence is much larger than the answer. It loses on
   a few thousand characters, the size of the system prompt alone; on text the
   model will edit and so must read; and on question after question over the
@@ -67,4 +71,5 @@ its trace. The person chose to build the idea.
   (120,000 characters, or half of the model's window).
 - The caller cannot check the answer without the evidence; the quoted lines
   can be found with `grep`, and the timeline shows what was seen.
-- Tested with a scripted model; not yet with a real one.
+- Tried with deepseek-flash over three logs of 82,000 characters in all: the
+  right answer, and 1,700 characters in the conversation that asked.

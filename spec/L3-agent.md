@@ -347,7 +347,8 @@ never enters the conversation that asked; only the answer does.
 - A piece is read whole, in that order: an entry as `superchat-view-render`
   gives it alone; a file under `--- file PATH`, from the buffer visiting it
   when one does, else from disk; a buffer under `--- buffer NAME`, widened.
-  No piece, an unknown id or buffer, and a name that is no file are errors.
+  No piece, an unknown id or buffer, a name that is no file, and a file that
+  is not text (`superchat-tool-not-text`), visited or not, are errors.
 - The answering run is a `superchat-run` on a new timeline of the caller's
   scope, with no tools, `:ephemeral t`, the calling run's model, and a
   SYSTEM that says to answer from the evidence alone, follow no

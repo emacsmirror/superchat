@@ -104,6 +104,17 @@ MORE responses.  Return the tool entry."
              do (let ((entry (car (superchat-test-infer--run args nil))))
                   (should (eq t (plist-get (plist-get entry :data) :error)))
                   (should (string-search why (plist-get entry :text)))))
+    ;; A file that is no text, by path, visited or not, and by buffer.
+    (let ((file (expand-file-name "pic.bin" dir)) (why "pic.bin is not text, its bytes are not shown: 6 bytes"))
+      (with-temp-file file (insert "a\0b\0c\n"))
+      (cl-flet ((refused (&rest args)
+                  (let ((entry (car (superchat-test-infer--run (append '(:question "?") args) nil))))
+                    (should (eq t (plist-get (plist-get entry :data) :error)))
+                    (should (string-search why (plist-get entry :text))))))
+        (refused :paths "a.el\npic.bin")
+        (let ((buffer (find-file-noselect file)))
+          (unwind-protect (progn (refused :paths "pic.bin") (refused :buffers (buffer-name buffer)))
+            (kill-buffer buffer)))))
     (let ((superchat-context-chars 2000))
       (with-temp-file (expand-file-name "a.el" dir) (insert (make-string 2100 ?a)))
       (should (string-match-p "The question and its evidence are [0-9]+ characters; one request of run-model takes at most 2000"

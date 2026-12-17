@@ -25,9 +25,14 @@
   "The entry ids ARGS names."
   (mapcar #'string-to-number (split-string (or (plist-get args :ids) "") "[, #\t\n]+" t)))
 
+(defun superchat-infer--check (file)
+  "Signal an error when FILE is not text: its bytes answer nothing."
+  (when-let* ((why (superchat-tool-not-text file))) (error "%s" why)))
+
 (defun superchat-infer--buffer (buffer)
   "The whole text of BUFFER."
   (with-current-buffer buffer
+    (when buffer-file-name (superchat-infer--check buffer-file-name))
     (save-restriction (widen) (buffer-substring-no-properties (point-min) (point-max)))))
 
 (defun superchat-infer--file (name)
@@ -36,6 +41,7 @@
     (unless (or buffer (file-regular-p path)) (error "No file %s" path))
     (format "--- file %s\n%s" path
             (if buffer (superchat-infer--buffer buffer)
+              (superchat-infer--check path)
               (with-temp-buffer (insert-file-contents path) (buffer-string))))))
 
 (defun superchat-infer--pieces (args)
