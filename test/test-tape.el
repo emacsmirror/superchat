@@ -177,7 +177,9 @@
 
 (ert-deftest superchat-tape-new-name-is-fresh ()
   (superchat-test-with-tape
-    (let ((names (cl-loop repeat 50 collect (superchat-tape-new-name))))
+    ;; Each is used before the next is drawn: only names on the Tape are avoided.
+    (let ((names (cl-loop repeat 50 for name = (superchat-tape-new-name)
+                          do (superchat-tape-append name 'user "q" :scope "home") collect name)))
       (should (= 50 (length (delete-dups (copy-sequence names)))))
       (should (string-match-p "\\`[0-9]\\{8\\}-[0-9]\\{6\\}-[0-9a-f]\\{4\\}\\'" (car names))))))
 
