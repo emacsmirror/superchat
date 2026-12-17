@@ -1243,7 +1243,7 @@ DIR is no project: the .git is in a subdirectory."
                    "(defun superchat-test-undo-f () 2) (setq superchat-test-undo-v 'new)"))
            (id (plist-get entry :id)))
       (should (string-search
-               "\n\n[Changed in this Emacs: superchat-test-undo-f (function), superchat-test-undo-v (value); undo_elisp with this result's #ID puts them back]"
+               "\n\n[Changed in this Emacs: superchat-test-undo-f (function), superchat-test-undo-v (value); the tool undo_elisp (load_tools) with this result's #ID puts them back]"
                (plist-get entry :text)))
       (should (= (funcall 'superchat-test-undo-f) 2))
       (let ((event (superchat-tool-undo "t" id)))

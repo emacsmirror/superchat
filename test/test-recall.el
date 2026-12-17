@@ -153,7 +153,7 @@
       (should (string-match-p "Note saved as #"
                               (superchat-test-recall--ok
                                "note" :title "T" :text "ferrets win"
-                               :sources (format "1, %d" (plist-get assistant :id)))))
+                               :sources (format "#1, #%d" (plist-get assistant :id)))))
       (let ((n (car (superchat-tape-entries :kinds '(note)))))
         (should (equal "T" (plist-get (plist-get n :data) :title)))
         (should (equal (list 1 (plist-get assistant :id)) (plist-get n :refs)))

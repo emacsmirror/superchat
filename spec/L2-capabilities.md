@@ -256,8 +256,8 @@ asynchronous (`edit` and `write` run asynchronously when a lint command runs); t
   symbol properties, what is changed in place (a keymap, a hash table),
   timers, processes and files are not covered, and the description says so. Such a
   result ends, after any cut, with the notice `[Changed in this Emacs: foo
-  (function), bar (value); undo_elisp with this result's #ID puts them
-  back]`, at most 10 names `and N more`.
+  (function), bar (value); the tool undo_elisp (load_tools) with this
+  result's #ID puts them back]`, at most 10 names `and N more`.
 - `(superchat-tool-undo TAPE ID)` gives each cell that call changed what it
   held before, values first, a variable through its `custom-set` property
   when it has one (so a global mode is turned off). A cell that is no longer
@@ -458,7 +458,7 @@ Tape, so they never ask.
 | `recall` | `view`, `query` opt, `name` opt, `id` opt, `limit` opt, `around` opt, `kinds` opt, `tape` opt | run a built-in or plugin view (`tape` defaults to the current timeline; `kinds` are comma-separated entry kinds) and return `superchat-view-render` of it, at most 6000 characters, passing `KEEP-ORDER` for `search` |
 | `tape_query` | `sql` | `superchat-tape-select`, rows as JSON lines, at most 200 rows; the limit is part of the statement that runs, so a query that would return a million rows does not fetch them |
 | `note` | `text`, `title` opt, `sources` opt, `replaces` opt, `retire` opt | append a `note` entry to the current timeline: `sources` are evidence only; `replaces` names same-scope notes to supersede (cross-scope or non-note is an error); `retire` retires `replaces` without staying active (`title` required unless `retire`) |
-| `report_defect` | `title`, `expected`, `observed`, `cause`, `sources` | append to the current timeline the `event` `Superchat defect: TITLE` and a line each `Expected: …`, `Observed: …`, `Cause: …`, further lines of a part indented by two spaces, data `(:type "report")`, `:refs` the sources, entry ids, at least one; an empty argument or a title of two lines is an error; shows the first line with `message`, answers `Reported as #ID; go on with the task.` |
+| `report_defect` | `title`, `expected`, `observed`, `cause`, `sources` | append to the current timeline the `event` `Superchat defect: TITLE` and a line each `Expected: …`, `Observed: …`, `Cause: …`, further lines of a part indented by two spaces, data `(:type "report")`, `:refs` the sources, entry ids (`3` or `#3`), at least one; an empty argument or a title of two lines is an error; shows the first line with `message`, answers `Reported as #ID; go on with the task.` |
 
 - `(superchat-recall-note TAPE TITLE TEXT &optional REFS SCOPE REPLACES RETIRE)`
   → the `note` entry appended to TAPE; SCOPE is needed only for a timeline

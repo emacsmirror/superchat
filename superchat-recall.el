@@ -73,8 +73,8 @@ active.  The model and the person write notes through this one function."
     (superchat-tape-append tape 'note text :data data :refs refs :scope scope)))
 
 (defun superchat-recall--ids (text)
-  "Parse comma- or space-separated entry ids in TEXT, checking they exist."
-  (let* ((ids (mapcar #'string-to-number (split-string (or text "") "[, \t]+" t)))
+  "The entry ids in TEXT, `3' or `#3', comma- or space-separated; each exists."
+  (let* ((ids (mapcar #'string-to-number (split-string (or text "") "[#, \t\n]+" t)))
          (bad (cl-remove-if #'superchat-tape-get ids)))
     (when bad (error "Not entries: %s" (mapconcat #'number-to-string bad ", ")))
     ids))

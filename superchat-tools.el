@@ -410,7 +410,7 @@ none that a file loaded since LOADS, the old `load-history', defines."
 (defun superchat-tools--undoable-notice (changes)
   "The line that tells the model what CHANGES its code made, or nil."
   (when changes
-    (format "Changed in this Emacs: %s%s; undo_elisp with this result's #ID puts them back"
+    (format "Changed in this Emacs: %s%s; the tool undo_elisp (load_tools) with this result's #ID puts them back"
             (superchat-tools--change-names (take 10 changes))
             (if (nthcdr 10 changes) (format " and %d more" (- (length changes) 10)) ""))))
 
