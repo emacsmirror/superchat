@@ -824,6 +824,43 @@ sets `stopped' and cancels the timer."
         (erase-buffer) (insert "in the buffer\n"))
       (should (equal (superchat-test-tools--ok "read" :path "f.txt") "in the buffer")))))
 
+(ert-deftest superchat-tools-read-names-a-file-that-is-not-text ()
+  (superchat-test-tools--in-scope
+    (cl-flet ((bytes (name text) (let ((coding-system-for-write 'no-conversion))
+                                   (write-region text nil (expand-file-name name dir) nil 'silent))))
+      (bytes "logo.png" (concat "\211PNG\r\n\032\n\0\0\0\rIHDR\0\0\0\211\0\0\0[\b\2\0\0\0"
+                                (make-string 9000 ?x)))
+      (let ((said "\\`\\[logo.png is not text, its bytes are not shown: 9029 bytes, .*\\]\\'"))
+        (dolist (args '((:path "logo.png") (:path "logo.png" :offset 5 :limit 1)))
+          (should (string-match-p said (apply #'superchat-test-tools--ok "read" args))))
+        (when (executable-find "file")
+          (should (string-search "PNG image data, 137 x 91" (superchat-test-tools--ok "read" :path "logo.png"))))
+        ;; No program `file', or one that fails: the size alone.
+        (let ((exec-path nil))
+          (should (equal (superchat-test-tools--ok "read" :path "logo.png")
+                         "[logo.png is not text, its bytes are not shown: 9029 bytes]")))
+        ;; The same when a buffer visits it, by path or by buffer.
+        (let ((b (let ((inhibit-message t) (auto-mode-alist nil) (magic-mode-alist nil) (magic-fallback-mode-alist nil))
+                   (find-file-noselect (expand-file-name "logo.png" dir)))))
+          (unwind-protect
+              (dolist (args `((:path "logo.png") (:buffer ,(buffer-name b))))
+                (should (string-match-p said (apply #'superchat-test-tools--ok "read" args)))
+                (should (file-exists-p (expand-file-name "logo.png" dir))))
+            (delete-file (expand-file-name "logo.png" dir))
+            (should (string-search ": 9029 bytes" (superchat-test-tools--ok "read" :buffer (buffer-name b))))
+            (kill-buffer b))))
+      ;; Text all the same: a broken byte, UTF-16, a NUL far from the start,
+      ;; a buffer of no file that holds one.
+      (bytes "broken.log" "one\n\377 two\nthree\n")
+      (should (string-suffix-p "two\nthree" (superchat-test-tools--ok "read" :path "broken.log")))
+      (bytes "wide.txt" (encode-coding-string "one\ntwo\n" 'utf-16))
+      (should (equal (superchat-test-tools--ok "read" :path "wide.txt") "one\ntwo"))
+      (bytes "late.log" (concat (make-string 8000 ?x) "\n\0\nend\n"))
+      (should (equal (superchat-test-tools--ok "read" :path "late.log" :offset 3) "end"))
+      (with-temp-buffer
+        (insert "a\0b\n")
+        (should (equal (superchat-test-tools--ok "read" :buffer (buffer-name)) "a\0b"))))))
+
 (ert-deftest superchat-tools-read-a-buffer ()
   (superchat-test-tools--in-scope
     (let ((b (generate-new-buffer "sc-visible")))

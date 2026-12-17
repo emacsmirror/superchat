@@ -680,13 +680,39 @@ at most ARGS' :limit (default 500)."
                 (format "%d entries limit reached. Use limit=%d for more" limit (* 2 limit)))
            (cdr joined)))))
 
+(defun superchat-tools--kind (file)
+  "What the program `file' says the local FILE is, or nil when it says nothing."
+  (when (and (executable-find "file") (not (file-remote-p file)))
+    (with-temp-buffer
+      (when (eq 0 (call-process "file" nil t nil "-b" "--" file))
+        (truncate-string-to-width (string-trim (buffer-string)) 200 nil nil t)))))
+
+(defun superchat-tool-not-text (file)
+  "Why FILE cannot be read as text, its size and kind, or nil when it can.
+It is not text when a NUL is among the first 8000 characters, as for git, of
+the buffer that visits it, else of the file, of which no more is loaded."
+  (let* ((buffer (find-buffer-visiting file))
+         (start (cond (buffer (with-current-buffer buffer
+                                (save-restriction
+                                  (widen)
+                                  (buffer-substring-no-properties 1 (min (point-max) 8001)))))
+                      ((file-regular-p file) (with-temp-buffer (insert-file-contents file nil 0 8000)
+                                                               (buffer-string))))))
+    (when (and start (string-search "\0" start))
+      (let* ((true (file-truename file)) (kind (superchat-tools--kind true)))
+        (format "%s is not text, its bytes are not shown: %d bytes%s" (file-name-nondirectory file)
+                ;; A buffer may outlive its file.
+                (or (file-attribute-size (file-attributes true)) (buffer-size buffer))
+                (if kind (concat ", " kind) ""))))))
+
 (superchat-tool-define
  "read" :class 'read
  :description (superchat-tools--describe
                "Read a file or an Emacs buffer as text, without line numbers, at most 2000 lines or the"
                "character limit a call; a notice at the end names the offset to continue from."
                "Unsaved edits in a file's buffer are seen. A directory is listed: its entries, a / after"
-               "directories, dotfiles included, LIMIT entries at most. To learn a file's line count,"
+               "directories, dotfiles included, LIMIT entries at most. Of a file that is not text, such as"
+               "a picture, only its size and kind come back. To learn a file's line count,"
                "read it with limit 1." superchat-tools--path-note)
  :args (append '((:name "path" :type string :description "File or directory to read; or give buffer")
                  (:name "buffer" :type string :description "Buffer to read; or give path"))
@@ -694,16 +720,17 @@ at most ARGS' :limit (default 500)."
  :function (lambda (args)
              (let ((path (plist-get args :path)) (name (plist-get args :buffer)))
                (superchat-tools--either path name)
-               (if name
-                   (with-current-buffer (superchat-tools--buffer name)
-                     (superchat-tools--lines args "buffer"))
-                 (let ((file (superchat-tool-path path)))
-                   (cond ((file-directory-p file) (superchat-tools--listing file args))
-                         ((find-buffer-visiting file)
-                          (with-current-buffer (find-buffer-visiting file)
-                            (superchat-tools--lines args "file")))
-                         (t (with-temp-buffer (insert-file-contents file)
-                                              (superchat-tools--lines args "file")))))))))
+               (let* ((buffer (and name (superchat-tools--buffer name)))
+                      (file (if name (buffer-file-name buffer) (superchat-tool-path path)))
+                      (not-text (and file (superchat-tool-not-text file))))
+                 (cond (not-text (concat "[" not-text "]"))
+                       (name (with-current-buffer buffer (superchat-tools--lines args "buffer")))
+                       ((file-directory-p file) (superchat-tools--listing file args))
+                       ((find-buffer-visiting file)
+                        (with-current-buffer (find-buffer-visiting file)
+                          (superchat-tools--lines args "file")))
+                       (t (with-temp-buffer (insert-file-contents file)
+                                            (superchat-tools--lines args "file"))))))))
 
 ;;; Searching
 

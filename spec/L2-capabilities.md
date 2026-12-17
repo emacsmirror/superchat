@@ -346,6 +346,10 @@ the call was outside the project.
 - An OFFSET past the last line is an error,
   `Offset N is beyond end of file (Z lines total)` (`of buffer`); offset 1
   of an empty text is the empty result.
+- A file with a NUL among its first 8000 decoded characters is not text: a
+  read gives only `[WHY]`, WHY what `(superchat-tool-not-text FILE)` returns,
+  nil for text: `NAME is not text, its bytes are not shown: N bytes, KIND`,
+  KIND the words of the program `file`, if any.
 
 ### Searching
 
