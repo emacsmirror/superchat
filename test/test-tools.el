@@ -335,7 +335,7 @@
 
 (ert-deftest superchat-tools-eval-elisp ()
   (superchat-test-tools--in-scope
-    (should (equal (superchat-test-tools--ok "eval_elisp" :code "(setq x 2) ; note\n(let ((y 3)) (* x y)) ; end")
+    (should (equal (superchat-test-tools--ok "eval_elisp" :code "(let ((x 2)) x) ; note\n(let ((y 3)) (* 2 y)) ; end")
                    "2\n6"))
     (should (equal (superchat-test-tools--ok "eval_elisp" :code "\"a\nb\"") "\"a\\nb\""))
     (should (equal (superchat-test-tools--ok "eval_elisp" :code "\"s\"") "\"s\""))
@@ -1185,6 +1185,175 @@ DIR is no project: the .git is in a subdirectory."
       (should (string-match-p "output passed [0-9]+ characters; the command was stopped" text))
       (should (string-match "Full output: \\([^]]+\\)\\]" text))
       (should (< (file-attribute-size (file-attributes (match-string 1 text))) (* 250 4000))))))
+
+(ert-deftest superchat-tools-paths-and-buffers-outside-are-asked-about ()
+  (superchat-test-tools--in-scope
+    (let ((superchat-tools--registry (copy-hash-table superchat-tools--registry))
+          (outside (make-temp-file "sc-outside-")) asked)
+      (superchat-test-tools--write dir "in.el" "1")
+      (superchat-tool-define "many" :class 'read :function (lambda (_) "ran")
+                             :args '((:name "paths" :type string) (:name "buffers" :type string)))
+      (superchat-permission-set "t" 'ask)
+      (let ((superchat-permission-ask-function (lambda (&rest _) (setq asked t) 'allow))
+            (buffer (find-file-noselect outside)))
+        (unwind-protect
+            (cl-loop for (asks . args) in `((nil) (nil :paths "in.el\n  in.el ") (nil :buffers "*Messages*\nnone")
+                                            (t :paths ,(concat "in.el\n " outside " \r")) (t :paths "../x")
+                                            (t :buffers ,(concat "*Messages*\n" (buffer-name buffer))))
+                     do (setq asked nil)
+                     (should (equal (apply #'superchat-test-tools--ok "many" args) "ran"))
+                     (should (eq asked asks)))
+          (kill-buffer buffer)
+          (delete-file outside))))))
+
+;;; Undo of what eval_elisp changed
+
+(defvar superchat-test-undo-v nil)
+(defvar superchat-test-undo-hook nil)
+(defvar superchat-test-undo-set nil)
+
+(defmacro superchat-test-undo--clean (&rest body)
+  "Run BODY in a scope; take away every `superchat-test-undo' name after."
+  (declare (indent 0))
+  `(superchat-test-tools--in-scope
+     (let ((superchat-tools--undoable (make-hash-table :test #'equal)))
+       (unwind-protect (progn ,@body)
+         (mapatoms (lambda (s)
+                     (when (string-match-p "superchat-test-undo-[a-z]" (symbol-name s))
+                       (unless (string-match-p "--" (symbol-name s))
+                         (fmakunbound s)
+                         (if (memq s '(superchat-test-undo-v superchat-test-undo-hook superchat-test-undo-set))
+                             (progn (set-default s nil) (put s 'custom-set nil))
+                           (makunbound s))))))))))
+
+(defun superchat-test-undo--eval (code)
+  "The tool entry of CODE evaluated, whatever its result."
+  (superchat-test-tools--call "eval_elisp" :code code))
+
+(defun superchat-test-undo--names (entry)
+  "The names ENTRY's record holds."
+  (cl-loop for r in (superchat-tool-changes "t") when (eql (plist-get r :id) (plist-get entry :id))
+           append (mapcar (lambda (c) (symbol-name (plist-get c :symbol))) (plist-get r :changes))))
+
+(ert-deftest superchat-tools-undo-a-function-a-value-and-advice ()
+  (superchat-test-undo--clean
+    (defalias 'superchat-test-undo-f (lambda () 1))
+    (setq superchat-test-undo-v 'old)
+    (let* ((entry (superchat-test-undo--eval
+                   "(defun superchat-test-undo-f () 2) (setq superchat-test-undo-v 'new)"))
+           (id (plist-get entry :id)))
+      (should (string-search
+               "\n\n[Changed in this Emacs: superchat-test-undo-f (function), superchat-test-undo-v (value); undo_elisp with this result's #ID puts them back]"
+               (plist-get entry :text)))
+      (should (= (funcall 'superchat-test-undo-f) 2))
+      (let ((event (superchat-tool-undo "t" id)))
+        (should (equal (plist-get event :text)
+                       (format "Put back what #%d changed: superchat-test-undo-v (value), superchat-test-undo-f (function)" id)))
+        (should (equal (plist-get event :refs) (list id)))
+        (should (equal (plist-get (plist-get event :data) :type) "undo")))
+      (should (= (funcall 'superchat-test-undo-f) 1))
+      (should (eq superchat-test-undo-v 'old))
+      ;; Once put back, it is gone.
+      (should-not (superchat-tool-changes "t"))
+      (should-error (superchat-tool-undo "t" id) :type 'user-error))
+    (let ((id (plist-get (superchat-test-undo--eval
+                          "(advice-add 'superchat-test-undo-f :filter-return (lambda (_) 9))") :id)))
+      (should (= (funcall 'superchat-test-undo-f) 9))
+      (superchat-tool-undo "t" id)
+      (should (= (funcall 'superchat-test-undo-f) 1)))))
+
+(ert-deftest superchat-tools-undo-what-was-new-and-what-macros-define ()
+  (superchat-test-undo--clean
+    (let ((entry (superchat-test-undo--eval
+                  "(defun superchat-test-undo-new () 1) (defvar superchat-test-undo-var 1)
+(cl-defstruct superchat-test-undo-pt x) (add-hook 'superchat-test-undo-hook #'ignore)")))
+      (dolist (n '("superchat-test-undo-new" "superchat-test-undo-var" "superchat-test-undo-hook" "superchat-test-undo-pt-x"))
+        (should (member n (superchat-test-undo--names entry))))
+      (should (member "make-superchat-test-undo-pt" (superchat-test-undo--names entry)))
+      (superchat-tool-undo "t" (plist-get entry :id))
+      (should-not (fboundp 'superchat-test-undo-new))
+      (should-not (fboundp 'make-superchat-test-undo-pt))
+      (should-not (boundp 'superchat-test-undo-var))
+      (should-not superchat-test-undo-hook))))
+
+(ert-deftest superchat-tools-undo-records-no-more-than-the-code-changed ()
+  (superchat-test-undo--clean
+    (let ((lib (superchat-test-tools--write
+                dir "superchat-test-undo-lib.el"
+                "(defun superchat-test-undo-lib () 1)\n(provide 'superchat-test-undo-lib)\n")))
+      (dolist (code (list "(+ 1 2)"
+                          "(with-temp-buffer (setq-local superchat-test-undo-v 3))"
+                          "(let ((superchat-test-undo-v 3)) superchat-test-undo-v)"
+                          ;; A file the code loads is not undone, named or not.
+                          (format "(load %S nil t) (superchat-test-undo-lib)" lib)))
+        (let ((entry (superchat-test-undo--eval code)))
+          (should-not (plist-get (plist-get entry :data) :error))
+          (should-not (superchat-test-undo--names entry))
+          (should-not (string-search "Changed in this Emacs" (plist-get entry :text))))))))
+
+(ert-deftest superchat-tools-undo-after-an-error-and-a-stop ()
+  (superchat-test-undo--clean
+    (let ((entry (superchat-test-undo--eval "(defun superchat-test-undo-f () 1) (error \"boom\")")))
+      (should (string-match-p "\\`Error: boom\n\n\\[Changed in this Emacs: superchat-test-undo-f" (plist-get entry :text)))
+      (superchat-tool-undo "t" (plist-get entry :id))
+      (should-not (fboundp 'superchat-test-undo-f)))
+    (let* ((superchat-eval-seconds 0.1)
+           (entry (superchat-test-undo--eval "(setq superchat-test-undo-v 5) (while t)")))
+      (should (string-match-p "\\`Error: Stopped after" (plist-get entry :text)))
+      (should (equal (superchat-test-undo--names entry) '("superchat-test-undo-v"))))
+    (should (equal (superchat-test-undo--names
+                    (superchat-test-undo--eval "(setq superchat-test-undo-v 6) (setq quit-flag t) (while t)"))
+                   '("superchat-test-undo-v")))))
+
+(ert-deftest superchat-tools-undo-leaves-what-changed-since ()
+  (superchat-test-undo--clean
+    (setq superchat-test-undo-v 'first)
+    (let ((one (plist-get (superchat-test-undo--eval "(setq superchat-test-undo-v 'second)") :id))
+          (two (plist-get (superchat-test-undo--eval "(setq superchat-test-undo-v 'third)") :id)))
+      (should (equal (mapcar (lambda (r) (plist-get r :id)) (superchat-tool-changes "t")) (list two one)))
+      (should (plist-get (car (plist-get (cadr (superchat-tool-changes "t")) :changes)) :since))
+      (should (string-match-p "changed: nothing; left, changed since: superchat-test-undo-v (value)\\'"
+                              (plist-get (superchat-tool-undo "t" one) :text)))
+      (should (eq superchat-test-undo-v 'third))
+      (superchat-tool-undo "t" two)
+      (superchat-tool-undo "t" one)
+      (should (eq superchat-test-undo-v 'first)))))
+
+(ert-deftest superchat-tools-undo-runs-custom-set ()
+  (superchat-test-undo--clean
+    (define-minor-mode superchat-test-undo-mode "A global mode." :global t
+      (setq superchat-test-undo-hook superchat-test-undo-mode))
+    (let ((id (plist-get (superchat-test-undo--eval "(superchat-test-undo-mode 1)") :id)))
+      (should superchat-test-undo-hook)
+      (superchat-tool-undo "t" id)
+      (should-not (symbol-value 'superchat-test-undo-mode))
+      (should-not superchat-test-undo-hook))
+    (defalias 'superchat-test-undo-f (lambda () 1))
+    (put 'superchat-test-undo-set 'custom-set (lambda (&rest _) (error "no")))
+    (let* ((id (plist-get (superchat-test-undo--eval
+                           "(setq superchat-test-undo-set 1) (defun superchat-test-undo-f () 2)") :id))
+           (event (superchat-tool-undo "t" id)))
+      (should (string-match-p "superchat-test-undo-f (function); failed: superchat-test-undo-set (value): no\\'"
+                              (plist-get event :text)))
+      (should (equal (plist-get (plist-get event :data) :failed) '("superchat-test-undo-set")))
+      (should (= (funcall 'superchat-test-undo-f) 1)))))
+
+(ert-deftest superchat-tools-undo-elisp-the-tool ()
+  (superchat-test-undo--clean
+    (should-not (member "undo_elisp" (superchat-tool-offered "t")))
+    (let ((id (plist-get (superchat-test-undo--eval "(setq superchat-test-undo-v 1)") :id)))
+      (should (string-match-p "\\`Put back what" (superchat-test-tools--ok "undo_elisp" :id (float id))))
+      (should-not superchat-test-undo-v)
+      (should (string-match-p "Nothing to put back" (superchat-test-tools--err "undo_elisp" :id id)))
+      ;; Another timeline's call is out of reach, and at `ask' the person is asked.
+      (setq id (plist-get (superchat-test-undo--eval "(setq superchat-test-undo-v 2)") :id))
+      (should-error (superchat-tool-undo "u" id) :type 'user-error)
+      (superchat-permission-set "t" 'ask)
+      (let (asked)
+        (let ((superchat-permission-ask-function (lambda (tool &rest _) (setq asked tool) 'deny)))
+          (superchat-test-tools--err "undo_elisp" :id id))
+        (should (equal asked "undo_elisp"))
+        (should (eql superchat-test-undo-v 2))))))
 
 (provide 'test-tools)
 ;;; test-tools.el ends here

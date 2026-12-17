@@ -245,6 +245,30 @@ asynchronous (`edit` and `write` run asynchronously when a lint command runs); t
   between commands (a timer, a process) is not the person's. An append that
   fails is shown in the echo area, never signalled into the command. A
   formatter run by the person's save counts as the person's.
+- Undo: for each `eval_elisp` call, what its code changed of two cells of a
+  symbol, the function cell and the default value, is kept in memory until
+  Emacs exits, under the timeline and the id of the call's `tool` entry,
+  whatever the result, also an error, a stop or a quit. A cell counts when it is
+  no longer `eq` to what it held before the first form and its symbol is
+  written in CODE or was defined by it (`current-load-list`, so what
+  `cl-defstruct` generates too), and no file loaded during the call defines
+  it: Emacs changes globals of its own meanwhile. Buffer-local values,
+  symbol properties, what is changed in place (a keymap, a hash table),
+  timers, processes and files are not covered, and the description says so. Such a
+  result ends, after any cut, with the notice `[Changed in this Emacs: foo
+  (function), bar (value); undo_elisp with this result's #ID puts them
+  back]`, at most 10 names `and N more`.
+- `(superchat-tool-undo TAPE ID)` gives each cell that call changed what it
+  held before, values first, a variable through its `custom-set` property
+  when it has one (so a global mode is turned off). A cell that is no longer
+  as the call left it stays; what cannot be put back is named with its
+  error; both stay in the record. Returns the `event` it appends, `Put back
+  what #ID changed: foo (function); left, changed since: bar (value);
+  failed: baz (value): MESSAGE`, data `(:type "undo" :restored NAMES :left
+  NAMES :failed NAMES)`, `:refs` ID; a `user-error` when there is no record.
+  `(superchat-tool-changes TAPE)` → the records, newest first, `(:id ID
+  :changes LIST)`, each change `(:symbol S :cell function|value :since
+  BOOL)`, SINCE t when changed again after the call.
 - Results longer than `superchat-tool-max-chars` (51200) are cut, and the
   text says how many characters were left out. A tool that cuts its own
   output keeps its text within that limit less a quarter of it, at most 1000 characters, the room
@@ -268,6 +292,7 @@ Built-in tools, and no others:
 | `edit` | write | `path` or `buffer`, `old`, `new` | replace OLD by NEW and save, as Changing says |
 | `write` | write | `path`, `content` | CONTENT becomes the whole text of the file PATH, saved |
 | `eval_elisp` | exec | `code` | read every form in CODE, evaluate in order with `debug-on-error`, `debug-on-signal` and `debug-on-quit` nil, return what was printed to `*Messages*` meanwhile, then the value of each form printed with `print-circle` non-nil and without its strings' text properties, one line each in order, a newline inside a value written `\n`; an error is the call's result, never the debugger, which would hold the run until the person leaves it; after `superchat-eval-seconds` (a `defvar`, 30) it is stopped: the error `Stopped after N seconds` |
+| `undo_elisp` | exec, deferred | `id` | `superchat-tool-undo` of the call with that result in this timeline; returns the event's text |
 | `describe` | read, deferred | `prefix`, `query`, `function` or `buffer`, each opt | what this Emacs can do, from its documentation: for PREFIX its functions, those named with `--` only counted unless PREFIX has `--`, listed when at most 30 or when any word of QUERY matches the name or first doc line, more words first, else counted by the group of the next name part; for FUNCTION its arglist and documentation; for BUFFER its major mode and the commands its local keymap binds; a list of more than 30 shows 30 and says how many more; each function as its name, `*` when a command, its global keys and first doc line |
 | `shell` | exec | `command`, `timeout` opt | run through `shell-file-name` with no input, at most TIMEOUT seconds (default `superchat-shell-seconds`), return the end of the output and the exit status, as Running says; asynchronous |
 
@@ -290,7 +315,10 @@ A path is relative to the scope; `~` and absolute paths work. A call of a
 (where the skills are) is decided as a `write` call. What it reads is the
 file or directory its `path` argument names, the project when a tool that
 takes a `path` is given none, and the file a buffer named by its `buffer`
-argument visits. A path is checked as the tool will open it, with symbolic
+argument visits; also each line of a `paths` and of a `buffers` argument,
+which a tool splits with `(superchat-tool-lines TEXT)` as this check does.
+`(superchat-tool-path PATH)` → its absolute name, an error for a relative
+one with no working directory. A path is checked as the tool will open it, with symbolic
 links resolved, and given to the tool in that form, so a link, a `..` or a
 leading `-` cannot make the tool read another file than the one checked. A
 buffer that visits no file is Emacs's own and inside. Such a call: at `ask` the user is asked, at `read-only` it is
@@ -420,20 +448,35 @@ fixes it in the same round. A lint never refuses a change.
 
 ## superchat-recall.el
 
-Three tools, defined with `superchat-tool-define`, all of class `read`;
-`recall` and `note` are offered in every request, `tape_query` is deferred:
-`note` only appends to the Tape, so it never asks.
+Four tools, defined with `superchat-tool-define`, all of class `read`;
+`recall` and `note` are offered in every request, `tape_query` and
+`report_defect` are deferred: `note` and `report_defect` only append to the
+Tape, so they never ask.
 
 | name | arguments | does |
 |---|---|---|
 | `recall` | `view`, `query` opt, `name` opt, `id` opt, `limit` opt, `around` opt, `kinds` opt, `tape` opt | run a built-in or plugin view (`tape` defaults to the current timeline; `kinds` are comma-separated entry kinds) and return `superchat-view-render` of it, at most 6000 characters, passing `KEEP-ORDER` for `search` |
 | `tape_query` | `sql` | `superchat-tape-select`, rows as JSON lines, at most 200 rows; the limit is part of the statement that runs, so a query that would return a million rows does not fetch them |
 | `note` | `text`, `title` opt, `sources` opt, `replaces` opt, `retire` opt | append a `note` entry to the current timeline: `sources` are evidence only; `replaces` names same-scope notes to supersede (cross-scope or non-note is an error); `retire` retires `replaces` without staying active (`title` required unless `retire`) |
+| `report_defect` | `title`, `expected`, `observed`, `cause`, `sources` | append to the current timeline the `event` `Superchat defect: TITLE` and a line each `Expected: …`, `Observed: …`, `Cause: …`, further lines of a part indented by two spaces, data `(:type "report")`, `:refs` the sources, entry ids, at least one; an empty argument or a title of two lines is an error; shows the first line with `message`, answers `Reported as #ID; go on with the task.` |
 
 - `(superchat-recall-note TAPE TITLE TEXT &optional REFS SCOPE REPLACES RETIRE)`
   → the `note` entry appended to TAPE; SCOPE is needed only for a timeline
   with no entry yet. The `note` tool and the person (`superchat-note`,
   `/note`) write notes through this one function.
+- `(superchat-recall-reports)` → the open `report` events of every timeline,
+  oldest first: those no closing one names. Only the person closes:
+  `(superchat-recall-report-close ID RESOLUTION)` appends to the report's
+  timeline `Closed #ID: RESOLUTION`, data `(:type "report" :close t)`,
+  `:refs` ID; an empty RESOLUTION or an ID that is no open report is a
+  `user-error`.
+
+The description of `report_defect` says that it is for defects of Superchat
+itself that keep the model from working reliably, not for bugs of the
+project (even when that is Superchat), a tool that did what it says, or
+progress; to report before working round the defect; facts in `observed`,
+guesses in `cause`; and not to report what is open, whose `- #ID TITLE` it
+lists, newest first, at most 20.
 
 The description of `recall` lists the views and their arguments from
 `superchat-view-names`, each time the specs are asked for. The description of

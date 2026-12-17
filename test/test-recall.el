@@ -187,5 +187,51 @@
       (should (member "note" offered))
       (should-not (member "tape_query" offered)))))
 
+(defun superchat-test-recall--report (&rest args)
+  "The arguments of a report, ARGS before the defaults."
+  (append args (list :title "grep hides its message" :expected "the message" :observed "only\n* status 2"
+                     :cause "unknown" :sources "1")))
+
+(ert-deftest superchat-recall-report-defect ()
+  (superchat-test-recall--with
+    (should-not (member "report_defect" (superchat-tool-offered "t")))
+    (should (string-search "- report_defect: Report a defect of Superchat itself (a tool, a permission, the loop that runs you) that keeps you from working reliably.\n"
+                           (concat (superchat-tool-catalog "t") "\n")))
+    (cl-flet ((described () (plist-get (car (superchat-tool-specs '("report_defect"))) :description)))
+      (should (string-suffix-p "No report is open." (described)))
+      ;; The level does not matter: a report only appends to the Tape.
+      (superchat-permission-set "t" 'read-only)
+      (let ((text (apply #'superchat-test-recall--ok "report_defect" (superchat-test-recall--report)))
+            (report (car (superchat-recall-reports))))
+        (should (equal text (format "Reported as #%d; go on with the task." (plist-get report :id))))
+        (should (eq (plist-get report :kind) 'event))
+        (should (equal (plist-get report :data) '(:type "report")))
+        (should (equal (plist-get report :refs) '(1)))
+        (should (equal (plist-get report :text)
+                       "Superchat defect: grep hides its message\nExpected: the message\nObserved: only\n  * status 2\nCause: unknown"))
+        (should (string-suffix-p (format "what is open:\n- #%d grep hides its message" (plist-get report :id))
+                                 (described)))
+        ;; Closed by the person, with a reason, once, on its own timeline.
+        (should-error (superchat-recall-report-close (plist-get report :id) " ") :type 'user-error)
+        (should-error (superchat-recall-report-close 1 "no") :type 'user-error)
+        (let ((close (superchat-recall-report-close (plist-get report :id) "fixed in abc123")))
+          (should (equal (plist-get close :tape) "t"))
+          (should (equal (plist-get close :text) (format "Closed #%d: fixed in abc123" (plist-get report :id))))
+          (should (equal (plist-get close :refs) (list (plist-get report :id)))))
+        (should-not (superchat-recall-reports))
+        (should (string-suffix-p "No report is open." (described)))
+        (should-error (superchat-recall-report-close (plist-get report :id) "again") :type 'user-error)))))
+
+(ert-deftest superchat-recall-report-defect-refuses-an-unfounded-report ()
+  (superchat-test-recall--with
+    (dolist (bad '((:sources "") (:sources "999") (:cause " ") (:title "two\nlines")))
+      (apply #'superchat-test-recall--err "report_defect" (apply #'superchat-test-recall--report bad)))
+    (should-not (superchat-recall-reports))
+    (dotimes (i 21) (apply #'superchat-test-recall--ok "report_defect"
+                           (superchat-test-recall--report :title (format "defect %d" i))))
+    (let ((text (plist-get (car (superchat-tool-specs '("report_defect"))) :description)))
+      (should (string-match-p "open:\n- #[0-9]+ defect 20\n" text))
+      (should (string-suffix-p "defect 1\n[1 more open]" text)))))
+
 (provide 'test-recall)
 ;;; test-recall.el ends here

@@ -123,20 +123,29 @@ tool itself."
   (let ((text (format "%S" args)))
     (if (> (length text) 200) (concat (substring text 0 200) "...") text)))
 
+(defun superchat-tool-lines (text)
+  "The names in TEXT, a `paths' or `buffers' argument, one a line.
+The tool and the check of what it reads split it with this one function."
+  (split-string (or text "") "\n" t "[ \t\r]+"))
+
 (defun superchat-tools--reads (tool args)
   "The files and directories a call of TOOL with ARGS reads: its path, the
-project when the path is left out, and the file of a buffer it names.
+project when the path is left out, and the file of a buffer it names; each
+line of `paths' and `buffers' too.
 A path is expanded as the tool expands it, so what is checked is what is read."
   (delq nil
-        (list (when (and (cl-some (lambda (a) (equal (plist-get a :name) "path"))
+        (cl-list* (when (and (cl-some (lambda (a) (equal (plist-get a :name) "path"))
                                   (plist-get tool :args))
                          ;; A call that names a buffer reads no default path.
                          (not (and (plist-get args :buffer) (not (plist-get args :path)))))
-                (superchat-tools--path (let ((path (plist-get args :path)))
-                                         (if (stringp path) path "."))))
-              (when-let* ((name (plist-get args :buffer)) ((stringp name))
-                          (buffer (get-buffer name)))
-                (buffer-file-name buffer)))))
+                (superchat-tool-path (let ((path (plist-get args :path)))
+                                       (if (stringp path) path "."))))
+              (append (mapcar #'superchat-tool-path (superchat-tool-lines (plist-get args :paths)))
+                      (mapcar (lambda (name)
+                                (when-let* (((stringp name)) (buffer (get-buffer name)))
+                                  (buffer-file-name buffer)))
+                              (cons (plist-get args :buffer)
+                                    (superchat-tool-lines (plist-get args :buffers))))))))
 
 (defvar superchat-tools--loose nil
   "Non-nil while a call of a timeline with no working directory runs.")
@@ -325,6 +334,139 @@ Typing just before or after the region continues it, so does not count."
               (error (message "Superchat: a change of yours was not recorded: %s"
                               (error-message-string err))))))))))
 
+;;; Undo: what `eval_elisp' changed in this Emacs
+
+(defconst superchat-tools--unbound (make-symbol "unbound")
+  "Stands for the value of a variable that has none.")
+
+(defvar superchat-tools--replaced nil
+  "While a tool's function runs, a cons whose car `eval_elisp' sets to the
+changes its code made.")
+
+(defvar superchat-tools--undoable (make-hash-table :test #'equal)
+  "Timeline to its calls that can be put back, newest first: (ID . CHANGES).
+A change is (:symbol S :cell function|value :before OLD :after NEW).  Not on
+the Tape: closures and byte code mean nothing in another Emacs.")
+
+(defun superchat-tools--cell (symbol cell)
+  "What SYMBOL's CELL holds: `function', or `value', its default value."
+  (cond ((eq cell 'function) (symbol-function symbol))
+        ((default-boundp symbol) (default-value symbol))
+        (t superchat-tools--unbound)))
+
+(defun superchat-tools--cells ()
+  "The cells of every symbol that has any: SYMBOL FUNCTION VALUE, and so on."
+  (let (cells)
+    (mapatoms (lambda (s)
+                (when (or (symbol-function s) (default-boundp s))
+                  (setq cells (cons s (cons (symbol-function s)
+                                            (cons (superchat-tools--cell s 'value) cells)))))))
+    cells))
+
+(defun superchat-tools--symbols (form seen)
+  "Put each symbol of FORM in the table SEEN, with what was walked."
+  (while (and (consp form) (not (gethash form seen)))
+    (puthash form t seen)
+    (superchat-tools--symbols (car form) seen)
+    (setq form (cdr form)))
+  (cond ((and (symbolp form) form) (puthash form t seen))
+        ((and (vectorp form) (not (gethash form seen)))
+         (puthash form t seen)
+         (mapc (lambda (part) (superchat-tools--symbols part seen)) form))))
+
+(defun superchat-tools--defined (history)
+  "The symbols that HISTORY, the list of a `load-history' entry, defines."
+  (cl-loop for item in history
+           if (and item (symbolp item)) collect item
+           else if (memq (car-safe item) '(defun t autoload)) collect (cdr item)))
+
+(defun superchat-tools--compare (cells forms defined loads)
+  "The changes since CELLS was taken, sorted by name: of the symbols in FORMS
+and in DEFINED only, since Emacs changes globals of its own meanwhile, and of
+none that a file loaded since LOADS, the old `load-history', defines."
+  (let ((seen (make-hash-table :test #'eq)) changes)
+    (superchat-tools--symbols forms seen)
+    (dolist (s (superchat-tools--defined defined)) (puthash s t seen))
+    (cl-loop for entry in load-history until (memq entry loads)
+             do (dolist (s (superchat-tools--defined (cdr entry))) (remhash s seen)))
+    (cl-flet ((check (s function value)
+                (cl-loop for (cell before) in (list (list 'function function) (list 'value value))
+                         for after = (superchat-tools--cell s cell)
+                         unless (eq before after)
+                         do (push (list :symbol s :cell cell :before before :after after) changes))
+                (remhash s seen)))
+      (cl-loop for (s function value) on cells by #'cdddr
+               when (gethash s seen) do (check s function value))
+      (dolist (s (hash-table-keys seen))
+        (when (symbolp s) (check s nil superchat-tools--unbound))))
+    (sort changes (lambda (a b) (string< (plist-get a :symbol) (plist-get b :symbol))))))
+
+(defun superchat-tools--change-names (changes)
+  "The names of CHANGES, each with its cell, for a person to read."
+  (mapconcat (lambda (c) (format "%s (%s)%s" (plist-get c :symbol) (plist-get c :cell)
+                                 (if (plist-get c :error) (concat ": " (plist-get c :error)) "")))
+             changes ", "))
+
+(defun superchat-tools--undoable-notice (changes)
+  "The line that tells the model what CHANGES its code made, or nil."
+  (when changes
+    (format "Changed in this Emacs: %s%s; undo_elisp with this result's #ID puts them back"
+            (superchat-tools--change-names (take 10 changes))
+            (if (nthcdr 10 changes) (format " and %d more" (- (length changes) 10)) ""))))
+
+(defun superchat-tools--put-back (change)
+  "Give the cell of CHANGE what it held before."
+  (let ((s (plist-get change :symbol)) (before (plist-get change :before)))
+    (cond ((eq (plist-get change :cell) 'function) (if before (fset s before) (fmakunbound s)))
+          ((not (eq before superchat-tools--unbound))
+           (funcall (or (get s 'custom-set) #'set-default) s before))
+          (t (with-temp-buffer (makunbound s)) ; not the value local to a buffer
+             (when (default-boundp s) (error "Its default value cannot be taken away"))))))
+
+(defun superchat-tools--since-p (change)
+  "Whether the cell of CHANGE was changed again after the call."
+  (not (eq (plist-get change :after)
+           (superchat-tools--cell (plist-get change :symbol) (plist-get change :cell)))))
+
+(defun superchat-tool-undo (tape id)
+  "Put back what the `eval_elisp' call of tool entry ID on TAPE changed.
+A cell changed since, by anyone, is left as it is.  What was left or failed
+can be put back later.  Append and return the `undo' event; it is a
+`user-error' when there is nothing to put back."
+  (let* ((record (assq id (gethash tape superchat-tools--undoable)))
+         (changes (or (cdr record)
+                      (user-error "Nothing to put back for #%s: it changed nothing, was put back already, or ran in an earlier Emacs"
+                                  id)))
+         (left (cl-remove-if-not #'superchat-tools--since-p changes))
+         restored failed)
+    ;; Values first: turning a mode off needs its function.
+    (dolist (cell '(value function))
+      (dolist (c changes)
+        (when (and (eq (plist-get c :cell) cell) (not (memq c left)))
+          (condition-case err (progn (superchat-tools--put-back c) (push c restored))
+            (error (push (append c (list :error (error-message-string err))) failed))))))
+    (unless (setcdr record (cl-remove-if (lambda (c) (memq c restored)) changes))
+      (cl-callf2 delq record (gethash tape superchat-tools--undoable)))
+    (cl-flet ((names (list) (mapcar (lambda (c) (symbol-name (plist-get c :symbol))) list)))
+      (superchat-tape-append
+       tape 'event
+       (concat (format "Put back what #%d changed: " id)
+               (if restored (superchat-tools--change-names (setq restored (nreverse restored))) "nothing")
+               (and left (concat "; left, changed since: " (superchat-tools--change-names left)))
+               (and failed (concat "; failed: " (superchat-tools--change-names failed))))
+       :data (list :type "undo" :restored (names restored) :left (names left) :failed (names failed))
+       :refs (list id)))))
+
+(defun superchat-tool-changes (tape)
+  "What `superchat-tool-undo' can put back on TAPE, newest call first: each
+(:id ID :changes LIST), a change (:symbol S :cell function|value :since BOOL),
+SINCE t when the cell was changed again after the call."
+  (cl-loop for (id . changes) in (gethash tape superchat-tools--undoable)
+           collect (list :id id :changes
+                         (mapcar (lambda (c) (list :symbol (plist-get c :symbol) :cell (plist-get c :cell)
+                                                   :since (superchat-tools--since-p c)))
+                                 changes))))
+
 (defun superchat-tool-call (tape call on-result &optional cancelled offered)
   "Run CALL, (:id S :name S :args PLIST), for timeline TAPE.
 OFFERED, when non-nil, the names the request offered: a call of another tool
@@ -337,7 +479,7 @@ question about it must wait (the ask function said `later'), nothing runs and
 ON-RESULT gets the `question' event instead.  Return nil, or
 a function that stops the tool: then nothing is appended and ON-RESULT is
 not called.  Whatever the tool or the user does, the result is an entry."
-  (let ((starting t) (changes (list nil)) finished pending stop)
+  (let ((starting t) (changes (list nil)) (replaced (list nil)) finished pending stop)
     (cl-labels ((deliver (text errorp)
                   (funcall on-result
                            ;; A quit must not leave a call without its result.
@@ -349,11 +491,17 @@ not called.  Whatever the tool or the user does, the result is an entry."
                                   :data (list :type "question" :call-id (plist-get call :id)
                                               :tool (plist-get call :name) :summary summary))
                                (let ((entry (superchat-tape-append
-                                             tape 'tool (superchat-tools--cut text)
+                                             tape 'tool
+                                             (superchat-tools--noted
+                                              (superchat-tools--cut text)
+                                              (list (superchat-tools--undoable-notice (car replaced))))
                                              :data (list :call-id (plist-get call :id)
                                                          :name (plist-get call :name)
                                                          :error (and errorp t)))))
                                  (superchat-tools--watch tape (plist-get entry :id) (car changes))
+                                 (when (car replaced)
+                                   (push (cons (plist-get entry :id) (car replaced))
+                                         (gethash tape superchat-tools--undoable)))
                                  entry)))))
                 (finish (text errorp)
                   (unless finished
@@ -371,7 +519,8 @@ not called.  Whatever the tool or the user does, the result is an entry."
                     (format "Error: %s is not offered in this conversation" name)))
           (condition-case err (setq stop (let ((inhibit-quit nil)
                                                (outer (not superchat-tools--changes))
-                                               (superchat-tools--changes changes))
+                                               (superchat-tools--changes changes)
+                                               (superchat-tools--replaced replaced))
                                            (when outer (add-hook 'after-change-functions #'superchat-tools--changed))
                                            (unwind-protect
                                                (superchat-tools--start tape call #'finish cancelled)
@@ -417,7 +566,7 @@ to the project and turn to `shell', which the user cannot judge as well.")
   "A file tool's description: PARTS, then the division of the tools."
   (string-join (append parts (list superchat-tools--division)) " "))
 
-(defun superchat-tools--path (path)
+(defun superchat-tool-path (path)
   "Absolute name of PATH, relative to `default-directory'; a relative PATH is
 an error in a timeline with no working directory."
   (when (and superchat-tools--loose (not (file-name-absolute-p path)))
@@ -548,7 +697,7 @@ at most ARGS' :limit (default 500)."
                (if name
                    (with-current-buffer (superchat-tools--buffer name)
                      (superchat-tools--lines args "buffer"))
-                 (let ((file (superchat-tools--path path)))
+                 (let ((file (superchat-tool-path path)))
                    (cond ((file-directory-p file) (superchat-tools--listing file args))
                          ((find-buffer-visiting file)
                           (with-current-buffer (find-buffer-visiting file)
@@ -762,7 +911,7 @@ after the first batch.  Return a function that stops it."
          (:name "context" :type number :description "Lines before and after each match")
          (:name "limit" :type number :description "Most matches, default 100"))
  :function (lambda (args done)
-             (let* ((path (superchat-tools--path (or (plist-get args :path) ".")))
+             (let* ((path (superchat-tool-path (or (plist-get args :path) ".")))
                     (deadline (+ (float-time) 10))
                     (limit (superchat-tools--count (plist-get args :limit) 100))
                     (context (truncate (superchat-tools--number (plist-get args :context) 0)))
@@ -809,7 +958,7 @@ after the first batch.  Return a function that stops it."
          (:name "path" :type string :description "Directory to search, default the project")
          (:name "limit" :type number :description "Most results, default 1000"))
  :function (lambda (args done)
-             (let* ((path (superchat-tools--path (or (plist-get args :path) ".")))
+             (let* ((path (superchat-tool-path (or (plist-get args :path) ".")))
                     (deadline (+ (float-time) 10))
                     (limit (superchat-tools--count (plist-get args :limit) 1000)))
                (unless (file-directory-p path)
@@ -900,7 +1049,7 @@ none does), then save and lint it; call ON-DONE with the notices."
                          (superchat-tools--save unsaved on-done))))
     (if name
         (with-current-buffer (superchat-tools--buffer name) (change))
-      (superchat-tools--visit (superchat-tools--path path) #'change))))
+      (superchat-tools--visit (superchat-tool-path path) #'change))))
 
 (superchat-tool-define
  "edit" :class 'write :async t
@@ -914,8 +1063,8 @@ none does), then save and lint it; call ON-DONE with the notices."
  :function (lambda (args done)
              (let ((path (plist-get args :path)) (name (plist-get args :buffer)))
                (superchat-tools--either path name)
-               (when (and path (not (find-buffer-visiting (superchat-tools--path path)))
-                          (not (file-exists-p (superchat-tools--path path))))
+               (when (and path (not (find-buffer-visiting (superchat-tool-path path)))
+                          (not (file-exists-p (superchat-tool-path path))))
                  (error "No such file: %s" path))
                (superchat-tools--change
                 path name (lambda () (superchat-tools--replace (plist-get args :old)
@@ -955,10 +1104,10 @@ none does), then save and lint it; call ON-DONE with the notices."
 
 (superchat-tool-define
  "eval_elisp" :class 'exec
- :description "Evaluate Emacs Lisp forms in order (lexical binding) in the running Emacs. Returns what was messaged, then the value of each form, one line each. Emacs waits while they run: code still running after superchat-eval-seconds is stopped, so every loop must end. Files go through read, edit and the other file tools; outside programs through shell."
+ :description "Evaluate Emacs Lisp forms in order (lexical binding) in the running Emacs. Returns what was messaged, then the value of each form, one line each. Emacs waits while they run: code still running after superchat-eval-seconds is stopped, so every loop must end. Files go through read, edit and the other file tools; outside programs through shell. What the code changed of functions and global variables is named in the result and undo_elisp puts it back; buffer-local values, keymaps, hash tables and lists changed in place, timers, processes and files are not covered."
  :args '((:name "code" :type string :description "One or more forms" :required t))
  :function (lambda (args)
-             (let ((forms nil) (values nil) (stopped (list nil))
+             (let ((forms nil) (values nil) (stopped (list nil)) (defined nil)
                    (log (get-buffer-create "*Messages*")))
                (with-temp-buffer
                  (insert (plist-get args :code))
@@ -969,7 +1118,8 @@ none does), then save and lint it; call ON-DONE with the notices."
                              (error (error "Cannot read the code after character %d: %s"
                                            (point) (error-message-string err))))
                            forms))))
-               (let ((from (with-current-buffer log (copy-marker (point-max))))
+               (let ((cells (superchat-tools--cells)) (loads (copy-sequence load-history))
+                     (from (with-current-buffer log (copy-marker (point-max))))
                      ;; No timer runs while Lisp runs, so a process sends the
                      ;; signal that `debug-on-event' turns into a quit, which
                      ;; `inhibit-quit' cannot hold.  It sends it again each
@@ -990,15 +1140,29 @@ none does), then save and lint it; call ON-DONE with the notices."
                              (let* ((stop (lambda (&rest _) (when debug-on-quit (throw stopped t))))
                                     (debug-on-error nil) (debug-on-signal nil) (debug-on-quit nil)
                                     (debug-on-next-call nil) (debug-on-event 'sigusr1)
-                                    (debugger stop) (signal-hook-function stop))
-                               (dolist (form (nreverse forms)) (push (eval form t) values))))
+                                    (debugger stop) (signal-hook-function stop)
+                                    ;; What the code defines leaves its name here.
+                                    (current-load-list nil))
+                               (unwind-protect
+                                   (dolist (form (reverse forms)) (push (eval form t) values))
+                                 (setq defined current-load-list))))
                        (error "Stopped after %s seconds: Emacs waits while the code runs"
                               superchat-eval-seconds))
-                   (delete-process watchdog))
+                   (delete-process watchdog)
+                   (setcar superchat-tools--replaced
+                           (superchat-tools--compare cells forms defined loads)))
                  (concat (with-current-buffer log (buffer-substring-no-properties from (point-max)))
                          (let ((print-escape-newlines t) (print-circle t))
                            (mapconcat (lambda (v) (prin1-to-string (superchat-tool-plain v)))
                                       (nreverse values) "\n")))))))
+
+(superchat-tool-define
+ "undo_elisp" :class 'exec :deferred t
+ :description "Put back what one eval_elisp call of this conversation changed in this Emacs. It covers the functions and global variables its result names after `Changed in this Emacs'; one changed again since is left as it is, so undo the newest call first."
+ :args '((:name "id" :type number :description "The #ID of the eval_elisp result" :required t))
+ :function (lambda (args)
+             (plist-get (superchat-tool-undo superchat-tool-tape (superchat-tools--count (plist-get args :id) nil))
+                        :text)))
 
 (defun superchat-tool-plain (value &optional depth seen)
   "VALUE with the text properties of its strings left out, keeping shared

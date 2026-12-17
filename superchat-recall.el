@@ -1,7 +1,7 @@
 ;;; superchat-recall.el --- The tools the model uses on the Tape -*- lexical-binding: t; -*-
 
 ;;; Commentary:
-;; recall, tape_query and note.  Nothing here keeps state of its own.
+;; recall, tape_query, note and report_defect.  Nothing here keeps state of its own.
 
 ;;; Code:
 
@@ -98,6 +98,54 @@ active.  The model and the person write notes through this one function."
                                               (plist-get args :text) sources nil replaces retire)
                        :id))))
 
+(defun superchat-recall-reports ()
+  "The open reports of defects of Superchat, of every timeline, oldest first."
+  (mapcar (lambda (row) (superchat-tape-get (car row)))
+          (superchat-tape-select
+           (concat "SELECT id FROM entry WHERE kind = 'event' AND json_extract(data, '$.type') = 'report'"
+                   " AND json_extract(data, '$.close') IS NOT 1 AND id NOT IN"
+                   " (SELECT r.value FROM entry c, json_each(c.refs) r WHERE c.kind = 'event'"
+                   " AND json_extract(c.data, '$.type') = 'report' AND json_extract(c.data, '$.close') = 1)"
+                   " ORDER BY id"))))
+
+(defun superchat-recall-report-close (id resolution)
+  "Close the open report ID; RESOLUTION says what fixed it or why it is none.
+Append and return the closing event, on the report's own timeline."
+  (let ((report (or (cl-find id (superchat-recall-reports) :key (lambda (e) (plist-get e :id)))
+                    (user-error "#%s is no open report" id))))
+    (when (string-blank-p resolution) (user-error "Say what fixed it, or why it is no defect"))
+    (superchat-tape-append (plist-get report :tape) 'event (format "Closed #%d: %s" id resolution)
+                           :data '(:type "report" :close t) :refs (list id))))
+
+(defun superchat-recall--report (args)
+  "Append the report of a defect described by ARGS to the current timeline."
+  (cl-flet ((part (key)
+              (let ((text (string-trim (or (plist-get args key) ""))))
+                (when (string-empty-p text) (error "%s is empty" (substring (symbol-name key) 1)))
+                ;; Indented, no line of the model's is an Org heading in the chat.
+                (string-replace "\n" "\n  " text))))
+    (let ((title (concat "Superchat defect: " (part :title)))
+          (sources (or (superchat-recall--ids (plist-get args :sources))
+                       (error "Name in sources the results that show it"))))
+      (when (string-search "\n" title) (error "The title is one line"))
+      (let ((entry (superchat-tape-append
+                    superchat-tool-tape 'event
+                    (format "%s\nExpected: %s\nObserved: %s\nCause: %s"
+                            title (part :expected) (part :observed) (part :cause))
+                    :data '(:type "report") :refs sources)))
+        (message "%s" title)
+        (format "Reported as #%d; go on with the task." (plist-get entry :id))))))
+
+(defun superchat-recall--open-reports ()
+  "The open reports as the description of `report_defect' lists them."
+  (let ((open (reverse (superchat-recall-reports))))
+    (if (null open) "No report is open."
+      (concat (mapconcat (lambda (e) (format "- #%d %s" (plist-get e :id)
+                                             (string-remove-prefix "Superchat defect: "
+                                                                   (car (split-string (plist-get e :text) "\n")))))
+                         (take 20 open) "\n")
+              (if (nthcdr 20 open) (format "\n[%d more open]" (- (length open) 20)) "")))))
+
 (superchat-tool-define
  "recall" :class 'read :function #'superchat-recall--view
  :description
@@ -132,6 +180,24 @@ active.  The model and the person write notes through this one function."
          (:name "sources" :type string :description "Comma-separated evidence entry ids")
          (:name "replaces" :type string :description "Comma-separated same-scope note ids to supersede or retire")
          (:name "retire" :type boolean :description "True to retire replaces without staying active")))
+
+(superchat-tool-define
+ "report_defect" :class 'read :function #'superchat-recall--report :deferred t
+ :description
+ (lambda ()
+   (concat "Report a defect of Superchat itself (a tool, a permission, the loop that runs you) that keeps you from working reliably. "
+           "Not for bugs, failing tests or builds of the project you work on, even when that project is Superchat; "
+           "not for a tool that did what its description says with a result you did not want (no match, an exit status, a call the person denied); "
+           "not for progress or doubt. The person reads every report and fixes Superchat from it. "
+           "Report when you meet the defect, before you work round it, then go on with the task. "
+           "OBSERVED holds facts only and SOURCES the ids of the results that show them; "
+           "a guess goes in CAUSE, said as a guess, or `unknown'. Do not report again what is open:\n"
+           (superchat-recall--open-reports)))
+ :args '((:name "title" :type string :description "The defect in one line" :required t)
+         (:name "expected" :type string :description "What should have happened" :required t)
+         (:name "observed" :type string :description "What happened, facts only" :required t)
+         (:name "cause" :type string :description "The suspected cause, or unknown" :required t)
+         (:name "sources" :type string :description "Comma-separated ids of the entries that show it" :required t)))
 
 (provide 'superchat-recall)
 ;;; superchat-recall.el ends here

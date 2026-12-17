@@ -42,7 +42,7 @@ A conversation started from a file or Dired buffer works in that directory; one 
 | `edit`, `write` (each saves the file) | write |
 | `eval_elisp`, `shell` | exec |
 
-`tape_query`, the timer tools, plugin tools and skill tools are listed by name and loaded with `load_tools` when needed; once loaded they stay for the conversation. Skills are found the same way, in `skills/` of `superchat-directory` and a project's `.superchat/skills/`. A project's `AGENTS.md` is given to the model in that project's conversations.
+`tape_query`, `undo_elisp` (puts back the functions and global variables an `eval_elisp` call changed; class exec), `report_defect` (tells you of a defect of Superchat itself), the timer tools, plugin tools and skill tools are listed by name and loaded with `load_tools` when needed; once loaded they stay for the conversation. Skills are found the same way, in `skills/` of `superchat-directory` and a project's `.superchat/skills/`. A project's `AGENTS.md` is given to the model in that project's conversations.
 
 ## Options
 
