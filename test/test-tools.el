@@ -1118,6 +1118,53 @@ DIR is no project: the .git is in a subdirectory."
         (should (equal (buffer-string) "one 2\nmine\n"))
         (set-buffer-modified-p nil)))))
 
+(defun superchat-test-tools--outside (file text)
+  "Write TEXT to FILE as a program outside Emacs would, later than any save."
+  (let ((coding-system-for-write 'utf-8-unix)) (write-region text nil file nil 'silent))
+  (set-file-times file (time-add nil 5)))
+
+(ert-deftest superchat-tools-read-and-edit-follow-a-file-changed-outside ()
+  (superchat-test-tools--in-scope
+    (let* ((file (superchat-test-tools--write dir "o.txt" "alpha\nbeta\ngamma\n"))
+           (edit (superchat-test-tools--call "edit" :path "o.txt" :old "alpha" :new "ALPHA")))
+      (superchat-test-tools--outside file "ALPHA\nBETA\ngamma\n")
+      ;; The buffer it left is reloaded, not shown or asked about.
+      (should (equal (superchat-test-tools--ok "read" :path "o.txt") "ALPHA\nBETA\ngamma"))
+      (superchat-test-tools--outside file "ALPHA\nBETA\ngamma!\n")
+      (should (equal (superchat-test-tools--ok "read" :buffer "o.txt") "ALPHA\nBETA\ngamma!"))
+      (superchat-test-tools--outside file "ALPHA\nBETA!\ngamma!\n")
+      (should (equal (superchat-test-tools--ok "edit" :path "o.txt" :old "gamma" :new "GAMMA")
+                     "Replaced 1 block in o.txt."))
+      (should (equal (with-temp-buffer (insert-file-contents file) (buffer-string)) "ALPHA\nBETA!\nGAMMA!\n"))
+      ;; A reload is no change of a tool's: the person typing there after it
+      ;; is rework only of the edit that wrote the text.
+      (superchat-test-tools--outside file "ALPHA\nBETA!\nGAMMA!\ndelta\n")
+      (superchat-test-tools--ok "read" :path "o.txt")
+      (with-current-buffer (find-buffer-visiting file)
+        (superchat-test-tools--person 'self-insert-command (lambda () (goto-char (point-max)) (insert "x")))
+        (should-not (superchat-test-tools--reworks))
+        (superchat-test-tools--person 'self-insert-command (lambda () (goto-char 2) (insert "Y")))
+        (should (equal (mapcar (lambda (e) (plist-get e :refs)) (superchat-test-tools--reworks))
+                       (list (list (plist-get edit :id)))))
+        (set-buffer-modified-p nil)))))
+
+(ert-deftest superchat-tools-a-file-changed-outside-and-in-its-buffer-is-not-chosen-for ()
+  (superchat-test-tools--in-scope
+    (let ((file (superchat-test-tools--write dir "c.txt" "one\n")))
+      (with-current-buffer (find-file-noselect file) (goto-char (point-max)) (insert "mine\n"))
+      (superchat-test-tools--outside file "one\ntheirs\n")
+      (should (equal (superchat-test-tools--ok "read" :path "c.txt")
+                     (concat "one\nmine\n\n[c.txt changed on disk, and its buffer holds unsaved changes"
+                             " of the person's: this is the buffer]")))
+      (dolist (call '(("edit" :path "c.txt" :old "one" :new "1") ("edit" :buffer "c.txt" :old "one" :new "1")
+                      ("write" :path "c.txt" :content "x")))
+        (should (string-match-p "c.txt changed on disk, and its buffer holds unsaved changes of the person's; ask them which to keep"
+                                (apply #'superchat-test-tools--err call))))
+      (should (equal (with-temp-buffer (insert-file-contents file) (buffer-string)) "one\ntheirs\n"))
+      (with-current-buffer (find-buffer-visiting file)
+        (should (equal (buffer-string) "one\nmine\n"))
+        (set-buffer-modified-p nil)))))
+
 (ert-deftest superchat-tools-a-save-that-changes-the-text-says-so ()
   (superchat-test-tools--in-scope
     (let ((file (superchat-test-tools--write dir "h.txt" "a  \n"))

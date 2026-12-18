@@ -660,6 +660,27 @@ WHAT, \"file\" or \"buffer\", is what the notices call the text."
                           (format "%d more lines in %s. %s" (- total to) what next))
                          (t (format "Showing lines %d-%d of %d. %s" from to total next)))))))))))
 
+(defun superchat-tools--current ()
+  "Make the current buffer hold what its file holds now, when a program outside
+Emacs changed the file since and the buffer has no unsaved changes; with
+them, return why that cannot be.  Emacs would ask, holding a run nobody
+watches."
+  (when (and buffer-file-name (file-exists-p buffer-file-name) (not (verify-visited-file-modtime)))
+    (if (buffer-modified-p)
+        (format "%s changed on disk, and its buffer holds unsaved changes of the person's"
+                (file-name-nondirectory buffer-file-name))
+      ;; The file's change, not the tool's: nothing of it is watched.
+      (let ((superchat-tools--running nil) (enable-local-variables :safe))
+        (revert-buffer t t t))
+      nil)))
+
+(defun superchat-tools--current-lines (args what)
+  "The lines ARGS asks for of the current buffer, made current first, WHAT as
+for `superchat-tools--lines'."
+  (let ((stale (superchat-tools--current)))
+    (superchat-tools--noted (superchat-tools--lines args what)
+                            (list (and stale (concat stale ": this is the buffer"))))))
+
 (defconst superchat-tools--read-args
   '((:name "offset" :type number :description "First line, 1-indexed, default 1")
     (:name "limit" :type number :description "Most lines to read"))
@@ -724,11 +745,11 @@ the buffer that visits it, else of the file, of which no more is loaded."
                       (file (if name (buffer-file-name buffer) (superchat-tool-path path)))
                       (not-text (and file (superchat-tool-not-text file))))
                  (cond (not-text (concat "[" not-text "]"))
-                       (name (with-current-buffer buffer (superchat-tools--lines args "buffer")))
+                       (name (with-current-buffer buffer (superchat-tools--current-lines args "buffer")))
                        ((file-directory-p file) (superchat-tools--listing file args))
                        ((find-buffer-visiting file)
                         (with-current-buffer (find-buffer-visiting file)
-                          (superchat-tools--lines args "file")))
+                          (superchat-tools--current-lines args "file")))
                        (t (with-temp-buffer (insert-file-contents file)
                                             (superchat-tools--lines args "file"))))))))
 
@@ -1072,6 +1093,8 @@ function that stops an asynchronous lint, or nil."
   "Call FUNCTION in buffer NAME, or in the buffer visiting PATH (visited when
 none does), then save and lint it; call ON-DONE with the notices."
   (cl-flet ((change () (let ((unsaved (and buffer-file-name (buffer-modified-p))))
+                         (when-let* ((why (superchat-tools--current)))
+                           (error "%s; ask them which to keep" why))
                          (funcall function)
                          (superchat-tools--save unsaved on-done))))
     (if name

@@ -332,6 +332,12 @@ the call was outside the project.
   visiting the file when there is one, so unsaved edits are seen, else the
   file in a temporary buffer: a read leaves no buffer open. `read` takes
   exactly one of PATH and BUFFER.
+- A buffer whose file changed on disk since it was visited or saved is
+  reverted first when it holds no unsaved changes, unwatched as rework.
+  Else it stays: `read` adds `[NAME changed on disk, and its buffer holds
+  unsaved changes of the person's: this is the buffer]`; `edit` and `write`
+  fail with `NAME changed on disk, …; ask them which to keep`. Emacs never
+  asks.
 - `read` returns the lines from OFFSET (1-indexed, default
   1), with no line numbers, at most LIMIT lines, 2000 lines and the room of
   a result, whichever comes first. A line is never cut, except a single
